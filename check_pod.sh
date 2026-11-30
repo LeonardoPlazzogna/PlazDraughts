@@ -4,16 +4,9 @@
 #
 #   bash check_pod.sh
 #
-# IT COMES FROM EIGHT PODS IN A ROW, most of them unusable, each one found to be
-# so after minutes of work. The message that comes back from PyTorch -- "CUDA
-# unknown error" -- is the same for completely different causes, and it leads
-# the diagnosis astray more than once.
-#
-# THE MOVE THAT CHANGES EVERYTHING: the CUDA library is asked for the CODE
-# instead of reading PyTorch's message. cuInit() returns a number that names the
-# cause, and every cause has a different answer -- some can be worked around from
-# inside, others cannot. Without that number one guesses, and guessing wasted
-# an hour.
+# PyTorch's message ("CUDA unknown error") is the same for different causes:
+# the CUDA library is asked for the CODE instead. cuInit() returns a number that
+# names the cause, and every cause has a different answer.
 set -u
 
 PY=$(command -v python3 || command -v python)
@@ -24,18 +17,16 @@ ls -d /dev/nvidia* 2>/dev/null || echo "  NONE: the container has no GPU"
 
 echo
 echo "=== host driver and library in the container ==="
-# A mismatch between the two is one of the causes of error, and it is not
-# visible anywhere else: nvidia-smi shows the driver of the HOST, while the
-# computation goes through the library injected INTO THE CONTAINER. If the
-# runtime has not aligned them, cuInit breaks with a specific code (803).
+# nvidia-smi shows the driver of the HOST, while the computation goes through
+# the library injected INTO THE CONTAINER: a mismatch makes cuInit fail with
+# code 803.
 cat /proc/driver/nvidia/version 2>/dev/null | head -1 || echo "  /proc/driver/nvidia absent"
 ls -l /usr/lib/x86_64-linux-gnu/libcuda.so.* 2>/dev/null | head -3 || echo "  libcuda not found in the usual path"
 
 echo
 echo "=== enumeration used by CUDA ==="
-# CUDA does not scan /dev in order: it enumerates from here and then opens the
-# node with the number it finds. It is why a node called nvidia6 is not a
-# problem in itself -- if this folder is populated consistently.
+# CUDA enumerates from here and then opens the node with the number it finds,
+# so a node called nvidia6 is fine if this folder is consistent.
 ls /proc/driver/nvidia/gpus/ 2>/dev/null || echo "  no GPU listed: that is the problem"
 
 echo
@@ -69,19 +60,13 @@ PY
 
 echo
 echo "=== cores really available ==="
-# The code must be written to a FILE, not passed on standard input: when
+# The code is written to a FILE, not passed on standard input: when
 # multiprocessing RE-CREATES the children instead of forking them, it re-imports
-# the main module -- and if that is standard input the process hangs forever. On
-# Linux pods forking is the default behavior and the trouble would never show,
-# but a check that hangs on the wrong machine is a check nobody uses. Verified:
-# from stdin it hangs, from a file it does not.
+# the main module.
 cat > /tmp/_core.py <<'PYCORE'
 import multiprocessing as mp, time, os
-# How many processes to launch. They must be kept ABOVE the expected cores,
-# otherwise the number of processes is measured instead of the available CPU. On
-# Windows the limit is 63 handles per wait and beyond it one gets an exception
-# instead of a measurement -- irrelevant on pods, but the check must be able to
-# run on Windows too, otherwise it is never tried before use.
+# How many processes to launch: ABOVE the expected cores, and at most 63 (the
+# Windows limit of handles per wait).
 COUNT = 60 if os.name == "nt" else 96
 def burn(_):
     t = time.time(); n = 0

@@ -1,57 +1,23 @@
 r"""
 A/B test of the value discount, on identical games labelled in two ways.
 
-THE DESIGN. The discount changes only the LABELS, not the games: the same
-position, in the same game, gets z or z*gamma^d depending on how far the end is.
-So self-play is generated ONCE and labelled twice. The two candidates start from
-the same champion, see the same positions in the same order, and differ by a
-single number.
+The discount changes only the LABELS, not the games: the same position, in the
+same game, gets z or z*gamma^d depending on how far the end is. So self-play is
+generated ONCE and labelled twice (as in tools/sweep_train.py). The two
+candidates start from the same champion, see the same positions in the same
+order, and differ by a single number.
 
-It is the same principle as tools/sweep_train.py, and it avoids the mistake of
-running two separate runs: those would also differ in the games generated, and
-with a few dozen games the variance between two sets is easily larger than the
-effect being looked for.
+WHAT IS MEASURED: the share of king moves wasted going back and forth, in games
+against fixed-depth alpha-beta, together with the score and the game length;
+then the direct comparison between the two candidates (tools/compare.py).
 
-WHAT IS MEASURED, and why Elo is not enough. The hypothesis is not "the network
-gets stronger" but "the network stops going round in circles once it has won". A
-difference like that shows up in the way it plays long before it shows in a
-tournament: so the primary judgement is the share of king moves wasted going
-back and forth, measured in games against fixed-depth alpha-beta (see the second
-attempt below), together with the score and the game length. The direct
-comparison between the two candidates is there too (tools/compare.py), but with
-few games it will almost certainly say "indistinguishable", and that is
-information, not a failure.
-
-A LIMIT, stated: drawn games are labelled zero, and a discounted zero is still
-zero. If a won position is squandered all the way to a no-progress draw, this
-mechanism does not recover it. It acts inside the games someone wins, making it
-more attractive to win them sooner. If the measured effect were nil, this is the
-first thing to look at.
+Drawn games are labelled zero, and a discounted zero is still zero.
 
 USAGE
     python tools/ab_value_discount.py --weights FOLDER --games 120 --gamma 0.99
 
-TWO WAYS TO GET A FALSE NEGATIVE, both worth avoiding before running this:
-
-  * A HEALTHY PATIENT. A champion that does not show the defect -- no king
-    moves wasted going back and forth -- has nothing for the discount to
-    correct, and the comparison can only say "no effect".
-  * A BLIND BENCH. Measuring on already won endgames played by the network
-    against itself does not see the defect either: there the network starts
-    from a position already won and converts it. The defect lives in long,
-    balanced endgames against an opponent that does not cooperate, which is why
-    the bench here plays against fixed-depth alpha-beta.
-
-MIND THE DENOMINATOR. Pooling all the moves instead of averaging per game can
-reverse the verdict: the discounted candidate plays shorter games, so it
-contributes fewer moves, and the missing ones come precisely from the long
-phases where the wandering is worst. A 250-ply game would weigh as much as three
-of 80.
-
-LIMIT: against an opponent the network already beats almost every time the score
-has no room to improve, so a behavior that gets better can show no gain at all.
-Whether it translates into strength where the gap is real must be measured
-separately.
+The wasted moves are averaged per game, not pooled over all the moves: the
+discounted candidate plays shorter games.
 """
 from __future__ import annotations
 import argparse
@@ -110,14 +76,8 @@ def match_vs_alphabeta(ev, n_games: int, depth: int, n_sims: int,
                        max_plies: int = 300, seed: int = 100):
     """The network against fixed-depth alpha-beta: score AND wandering.
 
-    It is the bench that sees the defect, and the choice is not obvious -- a
-    bench on already won endgames played by the network against itself does NOT
-    see it, and an experiment on a blind instrument can only say "no effect".
-
-    The difference is that there the network starts from positions already won
-    and converts them; the defect lives instead in long, balanced endgames
-    against an opponent that does not cooperate, which is what fixed-depth
-    alpha-beta provides.
+    The wandering shows in long, balanced endgames against an opponent that
+    does not cooperate.
     """
     from players import AlphaBetaPlayer
     opp = AlphaBetaPlayer(depth=depth)
@@ -178,9 +138,7 @@ def main():
     base.eval()
     print(f"[ab] starting champion: {ckpt}")
     # The games depend on the champion and the seeds, not on the discount: they
-    # are generated once and reused. It lets the experiment be run again with
-    # different gammas without paying half an hour of self-play each time -- and
-    # guarantees that comparisons made at different times see the SAME data.
+    # are generated once and reused, for any gamma.
     import pickle
     cache = os.path.join(args.out, f"games_{args.games}_{args.sims}_{args.seed}.pkl")
     os.makedirs(args.out, exist_ok=True)

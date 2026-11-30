@@ -1,16 +1,11 @@
 """BEHAVIOR tests of the search and of the terminal rules.
 
 Perft, numerical parity and agreement with the external engine cover move
-generation: they say that the set of legal moves is right. They do not cover
-three things, however, that when wrong make nothing fail -- they only make the
-engine play badly, silently:
+generation. These tests cover:
 
-  * the SIGN of the value along the backup through the tree. Inverted, the
-    search would systematically prefer the worst moves and the run would only
-    look like one "that does not learn";
-  * the bookkeeping of the VIRTUAL LOSS, which is added on the way down and
-    removed on the way back up. If it does not balance, the visit counts stay
-    dirty and the policy target with them;
+  * the SIGN of the value along the backup through the tree;
+  * the bookkeeping of the VIRTUAL LOSS, added on the way down and removed on
+    the way back up;
   * the TERMINAL value and its point of view, which decides who has won.
 
 Here they are checked from observable behavior, with a uniform evaluator: if the
@@ -50,9 +45,8 @@ def _position(pieces: dict, turn=WHITE, no_progress=0):
 def test_immediate_win():
     """White has a capture that removes Black's last piece.
 
-    With mandatory captures it is the only legal move, so the value of the test
-    lies in the VALUE the search assigns to the root: it must be positive for
-    the side to move. With the sign inverted it would come out as -1."""
+    With mandatory captures it is the only legal move: the VALUE the search
+    assigns to the root must be positive for the side to move."""
     pos = _position({(5, 2): W_MAN, (4, 3): B_MAN}, WHITE)
     moves = pos.legal_moves()
     root = MCTS(UniformEvaluator(), n_sims=64, batch_size=4).run(pos, add_noise=False)
@@ -66,7 +60,7 @@ def test_immediate_win():
 
 def test_choice_between_winning_and_not():
     """Two moves: one wins at once, the other does not. The search must prefer
-    the first. It is the check that catches an inverted sign in the backup."""
+    the first, which an inverted sign in the backup would not."""
     # White: a king that can capture the only black man, and a free man
     # elsewhere that can only move.
     pos = _position({(4, 1): W_KING, (3, 2): B_MAN, (6, 6): W_MAN}, WHITE)
@@ -83,9 +77,8 @@ def test_choice_between_winning_and_not():
 
 def test_virtual_loss():
     """After the search the counts must be exact: the virtual loss added on the
-    way down must have been removed entirely. If even a single one were left,
-    the sum of the children's visits would not match the simulations
-    requested."""
+    way down must have been removed entirely, so the sum of the children's
+    visits matches the simulations requested."""
     pos = Position()
     for sims in (16, 64, 256):
         m = MCTS(UniformEvaluator(), n_sims=sims, batch_size=8)
@@ -154,9 +147,7 @@ def test_stalemate_and_no_progress():
 
 
 def test_determinism():
-    """With the same seed and no noise, two searches must give the same counts.
-    If they do not, the arena is not comparing two networks but two executions,
-    and every strength measurement is noise."""
+    """With the same seed and no noise, two searches must give the same counts."""
     pos = Position()
     a = MCTS(UniformEvaluator(), n_sims=128, batch_size=8).run(pos, add_noise=False)
     b = MCTS(UniformEvaluator(), n_sims=128, batch_size=8).run(pos, add_noise=False)

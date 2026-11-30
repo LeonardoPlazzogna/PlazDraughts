@@ -4,8 +4,7 @@
  * With a uniform evaluator the priors carry no information, so whatever the
  * search finds it finds by looking: these tests fail if the backup sign is
  * wrong, if the virtual loss is not removed, or if terminal positions are
- * scored from the wrong side -- the three mistakes that produce a search which
- * runs, returns a move, and plays badly.
+ * scored from the wrong side.
  *
  * Run: node --test web/test/search.test.js
  */
@@ -53,8 +52,7 @@ test("the search finds the move that ends the game at once", async () => {
 
 test("the search avoids the move that loses at once", async () => {
   // Mirror image: it is Black to move, and one of its moves lets White finish.
-  // What matters here is the SIGN of the backup -- with it flipped, the search
-  // would walk straight into the loss.
+  // With the sign of the backup flipped, the search would walk into the loss.
   const pos = board({
     "0,1": B_MAN, "0,5": B_MAN,
     "1,0": W_MAN,

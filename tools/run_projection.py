@@ -3,13 +3,8 @@
     python tools/run_projection.py weights
     python tools/run_projection.py weights --cycles 100
 
-It is the most precise way to estimate the duration, because it does not measure
-a surrogate: it reads the times the run is really taking. And it costs nothing,
-because the cycles it relies on are real cycles of the run, not a test thrown
-away.
-
-WHY TAKING THE MEAN AND MULTIPLYING IS NOT ENOUGH. The first cycles are
-structurally the cheapest of the whole run, for three reasons acting together:
+It reads the times the run is really taking. The first cycles are the
+cheapest of the run:
 
   1. the replay window fills up in about ten cycles, so training at the start
      sees far fewer samples;
@@ -19,20 +14,10 @@ structurally the cheapest of the whole run, for three reasons acting together:
   3. the PERIODIC phases have not run yet: the strength test starts at cycle 20,
      the generation ladder at 10, the deep anchor at 60.
 
-HOW IT CORRECTS. The continuous phases (self-play, arena, training) are
-estimated from the STEADY STATE -- the last cycles, not the mean from the start
--- and the periodic phases are amortized over their real cadence. What has never
-been observed yet is declared as such instead of being silently left out.
-
-HOW PRECISE IT IS. Below cycle 20 this tool does no better than the naive mean,
-because the strength test has not run yet and nobody can guess its cost -- but
-at least it SAYS so, instead of returning a low number that looks complete. From
-cycle 20 on, once every periodic phase has been seen at least once, the error
-shrinks and tends to err on the HIGH side, which for sizing a run is the right
-direction to err in.
-
-So: if a reliable estimate is needed, the mini-run must reach at least cycle 20.
-And that is not time lost, because those cycles are cycles of the real run.
+The continuous phases (self-play, arena, training) are estimated from the
+STEADY STATE -- the last cycles, not the mean from the start -- and the periodic
+phases are amortized over their cadence. A phase not observed yet is reported
+as such: from cycle 20 on, every periodic phase has been seen at least once.
 """
 from __future__ import annotations
 
@@ -80,9 +65,7 @@ def project(args) -> None:
     print("=" * 70)
 
     # --- periodic phases: recognized by the columns that announce them --------
-    # They must be separated BEFORE computing the steady state, otherwise the
-    # cycles in which they run inflate the mean of the normal ones and the
-    # cadence gets counted twice.
+    # They are separated BEFORE computing the steady state.
     strength_cycles = [c for c, r in by_cycle.items() if (r.get("strength") or "").strip()]
     ladder_cycles = [c for c, r in by_cycle.items() if (r.get("elo") or "").strip()]
     periodic = set(strength_cycles) | set(ladder_cycles)
@@ -114,16 +97,10 @@ def project(args) -> None:
 
     # --- cost of the periodic phases, amortized --------------------------------
     #
-    # THE CADENCES OVERLAP, and ignoring it counts twice. The generation ladder
-    # runs every 10 cycles and the strength test every 20: so EVERY cycle with
-    # the strength test also runs the ladder. Taking the surplus of both over a
-    # normal cycle, the cost of the ladder ends up in both terms.
-    #
-    # Counted that way, the ladder is paid for twice and the projection comes out
-    # inflated by hours over a hundred cycles.
-    #
-    # So they are separated like this: the ladder is measured on the cycles where
-    # it runs ALONE, and the ladder it carries is subtracted from the strength test.
+    # THE CADENCES OVERLAP: the generation ladder runs every 10 cycles and the
+    # strength test every 20, so EVERY cycle with the strength test also runs the
+    # ladder. The ladder is measured on the cycles where it runs ALONE, and
+    # subtracted from the strength test.
     ladder_only = sorted(set(ladder_cycles) - set(strength_cycles))
     extra = 0.0
     ladder_cost = 0.0
@@ -135,7 +112,7 @@ def project(args) -> None:
             note = f"over {len(ladder_only)} cycles where it runs alone"
         else:
             # No cycle with the ladder alone: it cannot be separated from the
-            # strength test, and saying so is better than inventing a split.
+            # strength test, and the output says so.
             ladder_cost = max(0.0, mean(ladder_cycles, "duration_s") - base)
             note = "NOT separable from the strength test: coinciding cadences"
         amortized = ladder_cost / max(1, args.ladder_every)
@@ -149,10 +126,8 @@ def project(args) -> None:
 
     if strength_cycles:
         if not ladder_only and ladder_cycles:
-            # Coinciding cadences: the cost of both phases has already been
-            # counted in full in the row above, because the cycles are the same.
-            # Adding it again here would count it twice -- exactly the mistake
-            # this function exists to avoid.
+            # Coinciding cadences: the cost of both phases is already counted
+            # in the row above.
             print(f"    {'strength test':<24} "
                   "already included in the row above (same cycles)")
         else:

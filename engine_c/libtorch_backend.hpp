@@ -1,9 +1,8 @@
 // LibTorch backend: the ONLY part of the engine that depends on PyTorch/CUDA.
 //
-// It is deliberately THIN -- a few dozen lines -- because it is the one part
-// the g++ test builds cannot exercise: everything else in engine_c/ (move
-// generation, encoder, MCTS, multi-thread batching hub, self-play, dataset) is
-// compiled and tested with the fake backend.
+// Everything else in engine_c/ (move generation, encoder, MCTS, multi-thread
+// batching hub, self-play, dataset) is compiled and tested with the fake
+// backend.
 //
 // BEFORE USING IT TO PRODUCE RESULTS, on the machine with LibTorch:
 //   1. cmake -DWITH_LIBTORCH=ON ... && cmake --build .
@@ -30,12 +29,8 @@
 namespace dama {
 
 // Turns off TF32 (10-bit mantissa) for convolutions and matmul, forcing full
-// fp32. NOT needed in production -- TF32 is much faster and the difference does
-// not affect play -- but needed for the parity check: with TF32 on, C++ and
-// Python can differ by ~1e-3 on the logits from arithmetic alone, and that
-// noise MASKS the real question, namely whether the two compute the same
-// thing. In strict fp32 the residual difference is rounding error, and any
-// significant gap is a real bug.
+// fp32, for the parity check: with TF32 on, C++ and Python can differ by ~1e-3
+// on the logits from arithmetic alone.
 inline void set_tf32(bool enabled) {
     at::globalContext().setAllowTF32CuBLAS(enabled);
     at::globalContext().setAllowTF32CuDNN(enabled);
@@ -51,11 +46,8 @@ public:
                 "device cuda requested but LibTorch sees no GPU");
         module_ = torch::jit::load(model_path, device_);
         module_.eval();
-        // ORDER MATTERS: the conversion to half precision must happen BEFORE
-        // the freeze. freeze() inlines the weights as constants in the graph,
-        // and a later .to(kHalf) would not convert them reliably: the result
-        // would be a model with float32 weights fed with float16 inputs, i.e. a
-        // type error at the first forward pass.
+        // The conversion to half precision happens BEFORE the freeze, which
+        // inlines the weights as constants in the graph.
         if (fp16_ && device_ == torch::kCUDA)
             module_.to(torch::kHalf);
         // freeze: inlines the weights as constants and folds BatchNorm into the

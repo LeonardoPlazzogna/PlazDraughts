@@ -7,15 +7,10 @@ It runs the PYTHON search (mcts.py) with the uniform evaluator on a handful of
 positions and writes, for each one, the visit count and value of every root
 move. The browser port must reproduce those numbers exactly.
 
-Why exactly, and why it is possible: with a uniform evaluator and no Dirichlet
-noise nothing in the search is random. The tree it builds is a deterministic
-function of the rules, the PUCT formula, the leaf batching and the virtual
-loss. So any difference in the counts means a difference in one of those --
-which is precisely what a port is at risk of getting subtly wrong, and what no
-test on the rules alone would catch.
-
-The fixture is regenerated only if the search changes on purpose; when that
-happens, the browser numbers have to move with it.
+With a uniform evaluator and no Dirichlet noise nothing in the search is
+random: the tree it builds is a deterministic function of the rules, the PUCT
+formula, the leaf batching and the virtual loss, so any difference in the
+counts means a difference in one of those.
 """
 from __future__ import annotations
 import json
@@ -80,8 +75,7 @@ def main():
             "children": children,
         })
         print(f"  {label:<26} {len(children)} root moves, {sims} simulations")
-    # One case per line: a board written one number per line would bury four
-    # short results under six hundred lines of noise.
+    # One case per line.
     with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("[\n")
         fh.write(",\n".join(json.dumps(c, separators=(",", ":")) for c in out))

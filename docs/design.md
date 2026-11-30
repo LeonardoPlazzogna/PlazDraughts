@@ -43,9 +43,9 @@ that isolate each step of the capture priority (`tools/kingsrow.py --validate`,
 - **Board**: a list of 64 signed integers (sign = color, magnitude = man or king).
   Only the 32 dark squares are ever occupied.
 - **Encoder** (`dama/encoder.py`): a `[7, 8, 8]` tensor, **canonicalized** — rotated
-  by 180° with "ours/theirs" swapped when Black is to move, so the network always
-  sees itself moving up the board. Four piece planes (our men, our kings, their men,
-  their kings) plus three engineered ones: the dark-square mask, a mandatory-capture
+  by 180° with the colors swapped when Black is to move, so the network always
+  sees itself moving up the board. Four piece planes (the men and kings of the side
+  to move and of the opponent) plus three engineered ones: the dark-square mask, a mandatory-capture
   flag, and the no-progress counter divided by the draw threshold. That last plane
   means the draw rule is an input of the model, not only of the adjudication
   ([results §9](results.md#the-rule-is-wired-into-the-network-not-only-into-the-adjudication)).
@@ -73,7 +73,7 @@ parameters) with optional Squeeze-and-Excitation blocks.
 With a fractional value target (see the value discount below), the target
 distribution puts its mass on the draw class and on the class of the target's sign,
 with expected value equal to the target; with an integer target it is one-hot
-([results §5.2](results.md#52-the-value-head-ignored-everything-but-the-sign)).
+([results §5.2](results.md#52-the-value-target-as-a-distribution)).
 
 ## 4. The search
 
@@ -159,18 +159,17 @@ turns forward moves into backward ones, illegal for men. Verified by enumeration
 
 **The replay window.** Frozen-buffer experiments show that more epochs mostly
 memorize: from 2 to 30 epochs the divergence drops by 0.067 on seen data and 0.005 on
-new data ([results §2.4](results.md#24-training-epochs-per-cycle)). That pointed to
-the number of distinct positions, and the window went from 200,000 to 600,000
-samples; tripling it moved the policy head by 0.003
-([results §3.5](results.md#35-the-window-was-widened-nothing-moved)).
+new data ([results §2.4](results.md#24-training-epochs-per-cycle)). The window holds
+600,000 samples; tripling it from 200,000 moves the policy head by 0.003
+([results §3.5](results.md#35-a-three-times-wider-window-nothing-moves)).
 
 ## 7. Promotion
 
 After training, the candidate plays the champion in an **arena**. Both sides search
 without root noise, so the first 10 plies are sampled from the visits
 (`DAMA_ARENA_TEMP_PLIES`): without that, every game with the same colors is the same
-game, and the old default of 4 plies left about 16 distinct games out of 400
-([results §5.1](results.md#51-the-arena-counted-repetitions-as-independent-trials)).
+game, and with 4 sampled plies only about 16 games out of 400 are distinct
+([results §5.1](results.md#51-distinct-games-in-the-arena)).
 The engine reports the number of distinct games and warns when it drops below half.
 
 **The gate is a sequential probability ratio test** (`sprt.py`), not a fixed
@@ -353,12 +352,12 @@ threads, and equivalent within tolerance across machines and compilers
 - **One run per folder.** `runlock.py` takes an operating-system lock on the weights
   folder, so a second run on the same folder is refused, and a run killed outright
   releases it (`fcntl` on Linux, `msvcrt` on Windows).
-- **Launchers that refuse a wrong configuration.** A run once went on the CPU with an
-  idle GPU next to it, and the conductor only wrote that in the log. `run.sh` and
+- **Launchers that refuse a wrong configuration.** The conductor starts with any
+  configuration, and only writes it in the log. `run.sh` and
   `run.ps1` check the device with a real allocation, whether the engine can load a
   network and knows the options the conductor passes, that the dry-run mode is off,
   and whether a previous state will be resumed — before starting
   ([`running.md`](running.md#3-launching)).
 - **Decoding the engine's output** uses an explicit encoding and replaces unreadable
-  characters: a single stray byte once made the arena score disappear without any
-  error ([results §5.7](results.md#57-a-fault-that-leaves-no-trace-the-arena-outcome-read-and-lost)).
+  characters: with the system's default encoding a single stray byte makes the arena
+  score disappear without any error ([results §5.7](results.md#57-reading-the-arena-outcome)).

@@ -1,20 +1,14 @@
 /**
  * The board, the clicks and the conversation with the engine.
  *
- * Two things here are less obvious than they look.
- *
  * ENTERING A CAPTURE. A move is a PATH, not a pair of squares: two chains can
- * start with the same jump and end elsewhere, and in Italian draughts which one
- * is legal depends on the priority rules. So a click does not pick a move, it
- * extends a prefix: the legal moves whose path still matches stay candidates,
- * and the move is played the moment the prefix IS one of them. A completed
- * chain can never be the prefix of another legal one, because priority forces
- * every legal capture to take the same number of pieces.
+ * start with the same jump and end elsewhere. A click extends a prefix: the
+ * legal moves whose path still matches stay candidates, and the move is played
+ * once the prefix is one of them. A completed chain is never the prefix of
+ * another legal one, since every legal capture takes the same number of
+ * pieces.
  *
- * WHO OWNS THE POSITION. The page owns it; the worker is asked for a move and
- * is told nothing else. The alternative -- a position living in the worker --
- * means two copies that can drift, and the one on screen would be the one
- * nobody checked.
+ * The page owns the position; the worker is only asked for a move.
  */
 import { WHITE, BLACK, N_SQUARES, colorOf, isKing } from "../engine/board.js";
 import { Position } from "../engine/game.js";
@@ -50,8 +44,12 @@ function svgEl(name, attrs) {
   return node;
 }
 
-/** The board is drawn from BLACK's side when the human plays Black. */
-const view = (s) => (state.humanIsWhite ? s : N_SQUARES - 1 - s);
+/**
+ * Where square s is drawn: the federation's board, with the dark square at the
+ * bottom right, which is this program's columns reversed (notation.js); from
+ * BLACK's side, turned round, when the human plays Black. Each is its own inverse.
+ */
+const view = (s) => (state.humanIsWhite ? (s & ~7) | (7 - (s & 7)) : ((7 - (s >> 3)) << 3) | (s & 7));
 
 function draw() {
   const board = el("board");
@@ -102,8 +100,7 @@ function draw() {
         "stroke-width": 2,
       }));
       if (isKing(piece)) {
-        // A king wears an inner ring: it reads at any size, needs no icon font,
-        // and survives the board being scaled down to a phone.
+        // A king wears an inner ring.
         board.appendChild(svgEl("circle", {
           cx, cy, r: 12, fill: "none",
           stroke: white ? "var(--white-edge)" : "#b9a98f", "stroke-width": 2,
@@ -177,7 +174,7 @@ function onSquare(s) {
   const k = state.selection.path.length;
   const next = state.selection.candidates.filter((m) => m.path[k] === s);
   if (next.length === 0) {
-    // Not a continuation: either another piece of ours, or a misclick.
+    // Not a continuation: another piece of the same side, or a misclick.
     const restart = legal.filter((m) => m.frm === s);
     state.selection = restart.length ? { path: [s], candidates: restart } : null;
     draw();
@@ -246,8 +243,8 @@ function askEngine() {
 function onEngineMove(msg) {
   state.thinking = false;
   if (!msg.move) { checkOver(); return; }
-  // The move arrives as plain data; it is matched back to the real one so the
-  // page plays an object its own rules produced, never one built from a message.
+  // The move arrives as plain data and is matched to one of the page's own
+  // legal moves.
   const mine = state.pos.legalMoves().find(
     (m) => m.frm === msg.move.frm && m.to === msg.move.to
       && m.path.length === msg.move.path.length
@@ -283,8 +280,7 @@ function newGame() {
 
 function takeBack() {
   if (state.thinking || state.history.length === 0) return;
-  // Back to the last position where it was the human's turn: undoing a single
-  // ply would hand the move straight back to the engine.
+  // Back to the last position with the human to move.
   do {
     const last = state.history.pop();
     state.pos = last.pos;
@@ -322,8 +318,8 @@ async function loadModel(id) {
   state.ready = false;
   say(model ? `Loading ${model.label}…` : "Playing without a network.",
     model ? "The first load also fetches the runtime; the browser then keeps both." : "");
-  // An absolute url: inside the worker a relative one would be resolved against
-  // app/worker.js, and the models sit next to the page, not next to the worker.
+  // An absolute url: the worker would resolve a relative one against
+  // app/worker.js, and the models sit next to the page.
   state.worker.postMessage({
     type: "load",
     model: model ? new URL(`models/${model.file}`, location.href).href : null,
@@ -331,10 +327,9 @@ async function loadModel(id) {
 }
 
 /**
- * A readable name for each network, from the manifest. The two Elo are named
- * because they are different scales: the ladder Elo is built inside each run,
- * the Kingsrow Elo against the same external engine for every champion that
- * played it (docs/results.md §4.1).
+ * A readable name for each network, from the manifest. The ladder Elo is
+ * measured within each run, the Kingsrow Elo against the same external engine
+ * (docs/results.md §4.1).
  */
 function labelOf(m) {
   if (m.run === "start") return "untrained network (cycle 0)";
@@ -352,9 +347,7 @@ export async function start() {
     if (msg.type === "ready") {
       state.ready = true;
       if (msg.failed) {
-        // The search still works without a network, so the game goes on -- but
-        // saying nothing would leave someone playing a far weaker opponent
-        // than the one they picked.
+        // The search goes on without a network; the page says so.
         state.model = null;
         el("model").value = "";
         say("Playing without a network.",
@@ -400,10 +393,8 @@ export async function start() {
   select.appendChild(none);
   select.disabled = state.models.length === 0;
 
-  // ?model=<id> opens straight onto one network: it is how the cards in
-  // networks.html link into a game. Otherwise the strongest published one, run
-  // B's champion (docs/results.md §4.8), so whoever arrives without touching
-  // anything meets the engine at its best.
+  // ?model=<id> opens on one network, as the cards in networks.html link;
+  // otherwise on run B's champion (docs/results.md §4.8).
   const asked = new URLSearchParams(location.search).get("model");
   const preferred = state.models.find((m) => m.id === asked)
     ?? state.models.find((m) => m.id === "runB-c200") ?? state.models[0];

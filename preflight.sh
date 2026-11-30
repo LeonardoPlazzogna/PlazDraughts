@@ -6,7 +6,7 @@
 # USAGE:
 #   ./preflight.sh
 #   BENCH_GAMES=16 BENCH_SIMS=400 ./preflight.sh   # longer, more precise benchmark
-set -uo pipefail   # NOT -e: the point is to go on and report every failure
+set -uo pipefail   # NOT -e: it goes on and reports every failure
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TS="$(date +%Y%m%d_%H%M%S)"
@@ -23,9 +23,8 @@ ko()  { log "  [FAIL] $1"; FAIL=$((FAIL+1)); }
 hr "PREFLIGHT - $TS"
 log "root=$ROOT"
 
-# The interpreter is detected, not assumed: some Linux images have python3 and
-# no python, and setup_pod.sh -- which detects it the same way -- ends by
-# running this script. python first, so a machine that has both keeps using it.
+# The interpreter is detected, as in setup_pod.sh (which ends by running this
+# script): python first, then python3.
 PY=$(command -v python || command -v python3)
 if [[ -z "$PY" ]]; then log "ERROR: no python interpreter on the PATH."; exit 1; fi
 if ! command -v g++ >/dev/null 2>&1 && ! command -v clang++ >/dev/null 2>&1; then
@@ -87,8 +86,7 @@ fi
 cat "$BUILD_OUT" >> "$REPORT"
 if [[ $build_rc -eq 0 ]] && ! grep -qE "WRONG|MISMATCH|Segmentation|FAILED" "$BUILD_OUT"; then
     ok "engine_c: perft, encoder, MCTS, concurrency, multi-thread self-play"
-    # mean batch size of the hub: if it were ~1, batching would be useless on a
-    # GPU, so it is worth seeing it in the report
+    # mean batch size of the hub, in the report
     grep -E "mean batch size" "$BUILD_OUT" | head -2 |
         while IFS= read -r line; do log "  $line"; done
 else
@@ -125,8 +123,7 @@ rm -f "$ENGC"/perft "$ENGC"/perft.exe "$ENGC"/encoder_parity "$ENGC"/encoder_par
 # 2. PYTHON TESTS
 # ============================================================
 hr "2. PYTHON TESTS (rules, AlphaZero end-to-end, inference server)"
-# The tests are DISCOVERED, not listed: listed by hand they were eight out of
-# the ten on disk, and a test added later was never run.
+# The tests are DISCOVERED, not listed.
 # test_cpp_dataset already runs above, with the dataset produced by the build.
 for t in $(cd "$ROOT" && ls tests/test_*.py | sort); do
     [[ "$t" == *test_cpp_dataset.py ]] && continue
@@ -146,14 +143,11 @@ done
 # 3. CORES REALLY AVAILABLE
 # ============================================================
 hr "3. CORES REALLY AVAILABLE"
-# On a shared machine the declared cores and the usable ones do not coincide,
-# and the engine threads must be sized on the latter. Inside a container the
-# quota is read from the system and is exact.
+# On a shared machine the usable cores can be fewer than the declared ones.
+# Inside a container the quota is read from the system and is exact.
 #
-# Through benchmark.py, as in preflight.ps1, and not usable_cores.py directly:
-# the measurement saturates the machine with dozens of processes and may not
-# finish. benchmark.py runs it with a deadline and, if the deadline passes,
-# closes the whole process tree instead of leaving the preflight frozen.
+# Through benchmark.py, as in preflight.ps1: it runs usable_cores.py with a
+# deadline and, if the deadline passes, closes the whole process tree.
 cores_out="$ROOT/.preflight_cores.txt"
 "$PY" "$ROOT/benchmark.py" --cores-only --repeats 3 > "$cores_out" 2>&1 || true
 cat "$cores_out" >> "$REPORT"
@@ -166,14 +160,8 @@ if [[ -n "$THREADS" ]]; then ok "cores measured ($THREADS threads suggested)"; e
 # 4. BENCHMARK: how long the complete run would take
 # ============================================================
 hr "4. BENCHMARK (estimated duration of the complete run)"
-# It delegates to benchmark.py instead of redoing a measurement of its own here:
-# a second implementation drifts from the first, and the one that lived here ran
-# whole conductor cycles and measured the interpreted path even with the compiled
-# engine available, that is, the wrong configuration.
-#
-# The arena is measured with ITS games (30, the real value), not with the
-# self-play ones: the arena costs as much as self-play, and measuring it with
-# fewer games makes the estimate come out too low.
+# It delegates to benchmark.py. The arena is measured with ITS games (30), not
+# with the self-play ones.
 BARGS=(--games "${BENCH_GAMES:-8}" --arena "${BENCH_ARENA_GAMES:-30}"
        --sims "${BENCH_SIMS:-400}" --no-cores)
 if [[ -n "${DAMA_CPP_ENGINE:-}" && -x "${DAMA_CPP_ENGINE:-}" ]]; then
@@ -223,27 +211,16 @@ rm -rf "$RESUME_DIR"
 # 6. LibTorch backend of the C++ engine - a note, not a test
 # ============================================================
 hr "6. LibTorch backend of the C++ engine"
-# The BINARY IS ASKED instead of deducing it from the environment variable.
-#
-# The previous version looked at $LIBTORCH and, if it was not set, declared "the
-# engine was built WITHOUT the neural backend". It is a deduction, not a
-# measurement, and on a pod just prepared by setup_pod.sh it was FALSE: the
-# parity check on cuda had just passed at 0.000e+00, and two lines later the
-# preflight announced the opposite. Whoever reads stops to ask which of the two
-# to believe -- and is right to stop.
-#
-# The probe is the same as in run.sh: it tries to load a file that does not
+# The BINARY IS ASKED, as in run.sh: it tries to load a file that does not
 # exist, and the error that comes back says whether the neural backend is there.
 _engine=""
 for _c in "$ENGC"/build/dama_engine "$ENGC"/dama_engine "$ENGC"/build/dama_engine.exe; do
     [[ -x "$_c" ]] && { _engine="$_c"; break; }
 done
 #
-# The output is captured FIRST and compared afterwards, as run.sh does. Piping
-# the engine into `grep -q` does not work under `set -o pipefail`: the probe makes
-# the engine exit with an error on purpose, so the pipeline counted as failed even
-# when grep found the text, and the `!` turned that into "neural backend present"
-# for every binary -- a fake-backend engine included.
+# The output is captured FIRST and compared afterwards, as run.sh does: the
+# probe makes the engine exit with an error on purpose, which under
+# `set -o pipefail` would make a pipeline into `grep -q` fail.
 _probe=""
 [[ -n "$_engine" ]] && _probe=$("$_engine" --mode selfplay --n-games 1 --n-threads 1 \
         --n-sims 2 --weights /nonexistent_.pt 2>&1 || true)

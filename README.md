@@ -10,12 +10,13 @@ Italian-draughts companion of
 studied in the same Bachelor's thesis, which is in this repository:
 [`docs/thesis.pdf`](docs/thesis.pdf).
 
-It can also be **[played in a browser](https://leonardoplazzogna.github.io/PlazDraughts/)**:
-`web/` holds the same rules, encoder and search in JavaScript, running the
-trained networks through ONNX Runtime, and it is checked against the Python
-engine rather than merely resembling it. The `pages` workflow publishes that
-folder on every push; locally, `python -m http.server --directory web` and open
-`index.html`.
+It can also be **[played in a browser](https://leonardoplazzogna.github.io/draughts/play/)**, on the
+Plaz site, whose [How it learned](https://leonardoplazzogna.github.io/draughts/how-it-learned/) page follows
+the two runs. `web/` holds the same rules, encoder and search in JavaScript,
+running the trained networks through ONNX Runtime, and it is checked against
+the Python engine; locally, `python -m http.server --directory web` and open
+`index.html`. In [CheckerBoard](https://www.fierz.ch/download.php) on 64-bit
+Windows it plays as an engine: [`checkerboard/`](checkerboard/README.md).
 
 The project combines a **Python** training pipeline — a PyTorch residual
 policy-value network with Squeeze-and-Excitation blocks and a win/draw/loss
@@ -33,9 +34,7 @@ library and no reinforcement-learning framework is used.
 
 ## Results
 
-Unlike PlazChess, this project was trained to completion. Two definitive runs,
-with every measurement fix of [§5](docs/results.md#5-measurement-defects-found-and-fixed)
-in place, on a single machine with a graphics card:
+Two definitive runs, on a single machine with a graphics card:
 
 | | Run A | Run B |
 |---|---|---|
@@ -58,21 +57,19 @@ What the measurements say, in short:
   [§4.5](docs/results.md#45-the-mechanism-of-the-endgame-defect)). That rule is a
   simplification of the official one and ends games earlier than the federation
   would ([§9](docs/results.md#9-the-implemented-draw-rule-is-not-the-official-one)).
-- **Doubling the cycles bought +67 Elo** [+18, +119] in the direct match between
-  the two champions. Fixing the measurement instruments had bought +164 over an
-  earlier 300-cycle run, and a single badly tuned performance setting — the leaf
-  batch size of the search — costs up to −293
-  ([§4.8](docs/results.md#48-the-two-champions-face-to-face-doubling-the-cycles-paid-off),
-  [§6](docs/results.md#performance)).
+- **Doubling the cycles paid off.** In a hundred games between the two
+  champions, run B's won 36, drew 47 and lost 17
+  ([§4.8](docs/results.md#48-the-two-champions-face-to-face-doubling-the-cycles-paid-off)).
 - **Relative measurements can contradict absolute ones.** A promotion accepted by
-  the arena and celebrated by the generation ladder made the champion clearly
-  weaker against a fixed opponent
+  the arena and by the generation ladder made the champion clearly weaker against
+  a fixed opponent
   ([§4.6](docs/results.md#46-when-the-three-measurements-contradict-each-other-the-case-of-cycle-60)).
 
 Every number, with its conditions and the tool that produced it, is in
-[`docs/results.md`](docs/results.md), including the measurements that were
-withdrawn and why. The data series behind the thesis figures, the recorded games
-and a trained champion are in [`results/`](results/).
+[`docs/results.md`](docs/results.md). The data series behind the thesis figures,
+the recorded games and a trained champion are in [`results/`](results/); the two
+champions, as ONNX and PyTorch weights, are also on
+[Hugging Face](https://huggingface.co/LeonardoPlazzogna/PlazDraughts).
 
 ## Repository layout
 
@@ -101,7 +98,8 @@ benchmark.py          estimate how long a complete run takes on this machine
 usable_cores.py       how many cores can really be used
 game_diversity.py     strength and number of distinct games against alpha-beta
 engine_c/             the C++20 engine (see engine_c/README.md)
-web/                  the same engine in a browser, and the page you play on
+web/                  the same engine in a browser, and its page
+checkerboard/         the engine for CheckerBoard (see checkerboard/README.md)
 tools/                analysis tools behind docs/results.md
 tests/                test suite (plain scripts, no framework needed)
 results/              figure data, recorded games, a trained champion
@@ -171,6 +169,21 @@ with their defaults. Running, monitoring, rented machines, benchmarking and long
 unattended runs are covered in [`docs/running.md`](docs/running.md); the design
 of the pipeline and the reasons behind it in [`docs/design.md`](docs/design.md).
 
+## Square numbers
+
+Moves are written in the numbers of the Italian federation (FID, *Regolamento
+Tecnico*, 2025, art. 1.1.2): the board is shown with a dark square at each
+player's bottom right, and the 32 dark squares are numbered from left to right,
+row by row, from the top-left corner on Black's side. Black starts on 1–12, White
+on 21–32, and the long diagonal runs 1-5-10-14-19-23-28-32. `play.py`, the board
+in the browser, `tools/kingsrow.py` and the recorded games in `results/` all use
+these numbers.
+
+The program's own squares (`dama/board.py`: row 0 on Black's side, column 0 on the
+left) are the mirror image of that board, with the dark square of each bottom row
+on the left: `play.py` and the browser draw them with the columns reversed. The
+rules do not change in a mirror.
+
 ## Validation
 
 These checks need neither a GPU nor LibTorch:
@@ -189,10 +202,12 @@ These checks need neither a GPU nor LibTorch:
 | `tests/test_cpp_conductor.py` | The Python–C++ bridge, arena scoring and the fallback when the engine fails |
 | `engine_c/build.sh`, `build.ps1` | Perft to depth 7 against the Python reference, encoder parity, MCTS invariants, concurrency, self-play |
 | `web/test/*.test.js` | The browser port: the same perft counts, the same encoder checksums, the visit counts of `mcts.py` itself, and the game format `tools/read_games.py` reads |
+| `checkerboard/tests/` | The engine for CheckerBoard: its network against the browser engine on 300 positions, and the DLL through CheckerBoard's interface against Kingsrow (Windows) |
 
-All of them run in CI on every push — the C++ engine, the Python suite on 3.11 and
-3.14 with a check that every entry point answers `--help`, and the browser tests on
-Node; the badge at the top of this page reports their current state.
+All of them except `checkerboard/` run in CI on every push — the C++ engine, the
+Python suite on 3.11 and 3.14 with a check that every entry point answers
+`--help`, and the browser tests on Node; the badge at the top of this page reports
+their current state.
 
 With LibTorch, `engine_c/parity_check` compares the C++ backend with PyTorch on the
 same traced model (maximum difference 0.000e+00 measured,
@@ -206,8 +221,13 @@ a resume test.
   through the CheckerBoard engine interface (`tools/kingsrow.py`). It is not
   included in this repository and must be installed separately. The recorded games
   in `results/games/` and `results/learning_curve/` contain its moves.
-- PyTorch, LibTorch and NumPy are installed separately. No third-party code is
-  vendored in this repository.
+- **CheckerBoard**, by Martin Fierz, hosts the engine of `checkerboard/`; it is not
+  included either. The DLL is linked statically with the runtime libraries of
+  MinGW-w64, whose licenses are in
+  [`checkerboard/package/THIRD-PARTY.txt`](checkerboard/package/THIRD-PARTY.txt).
+- **ONNX Runtime Web** (MIT) is copied in `web/vendor/`
+  ([`web/vendor/README.md`](web/vendor/README.md)).
+- PyTorch, LibTorch and NumPy are installed separately.
 
 ## Citation
 

@@ -1,20 +1,12 @@
 """
 Per-cycle metrics, written to CSV.
 
-Whatever is only printed to the console is lost unless the output is
-redirected, and even then it is text to be parsed again. Nothing can be plotted
-that was not saved, and repeating a run of several hours to recover a number is
-expensive.
-
 One row per cycle is appended to `metrics.csv` in the weights folder, with the
 header written only the first time: the file survives interruptions and
 resumes like the rest of the state.
 
-The schema is FIXED: adding columns later invalidates the existing files (a
-file with a different header is archived, see MetricsCsv), so the diagnostic
-columns (data quality, entropy, calibration, per-phase times) were planned from
-the start, even though not all of them are available on every path -- in that
-case they stay empty.
+The schema is FIXED (a file with a different header is archived, see
+MetricsCsv). Columns not available on a path stay empty.
 """
 from __future__ import annotations
 import csv
@@ -27,10 +19,8 @@ from datetime import datetime, timezone
 class GameStats:
     """Aggregate statistics over the games of ONE self-play cycle.
 
-    They diagnose the QUALITY of the data, not just its quantity: if most games
-    end in a no-progress draw, the value head gets very little signal, and
-    without these numbers the symptom cannot be told apart from a training
-    problem.
+    They describe the QUALITY of the data, not just its quantity: for example
+    how many games end in a no-progress draw.
     """
     games: int = 0
     plies_mean: float = 0.0
@@ -83,8 +73,7 @@ class CycleRow:
     timestamp: str = ""
     # TOTAL cycle time, evaluation included: it equals
     # t_selfplay + t_train + t_arena + t_eval. End-of-run estimates are built
-    # on it, so it must include everything -- leaving the evaluation out lost
-    # 28% of the real time.
+    # on it.
     duration_s: float = 0.0
     # generated data
     samples: int = 0
@@ -130,10 +119,8 @@ class MetricsCsv:
         os.makedirs(weights_dir, exist_ok=True)
 
         if os.path.exists(self.path):
-            # If the schema changed (columns added by a newer version of the
-            # code) appending is NOT possible: the rows would have more fields
-            # than the header and the file would silently become unreadable.
-            # The old file is archived with a suffix and a clean one is started.
+            # A file with another schema cannot be appended to: it is archived
+            # with a suffix and a clean one is started.
             try:
                 with open(self.path, newline="", encoding="utf-8") as f:
                     old = next(csv.reader(f), [])
@@ -163,8 +150,7 @@ def entropy_of(pi) -> float:
     """Entropy (in nats) of a probability distribution.
 
     On the visit policy it measures how DECISIVE the search is: high = visits
-    spread over many moves, low = concentrated on a few. Expected to fall as
-    the network learns to propose good candidates."""
+    spread over many moves, low = concentrated on a few."""
     import math
     h = 0.0
     for p in pi:

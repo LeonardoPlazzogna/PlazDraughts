@@ -1,25 +1,15 @@
 """How many of the N games of the strength test are REALLY distinct?
 
-The question comes from a number that does not stand up: at cycle 60 of run A
-the same evaluation gave 0.433 against depth-6 alpha-beta and 0.700 against
-depth 8. An opponent that searches deeper cannot be easier to beat.
-
-The suspect is the one already seen in the arena (defect 5.1 in
-docs/results.md): the champion plays DETERMINISTICALLY -- search without noise
-at the root, then the most visited move -- so two games with the same colors can
-differ only if the OPPONENT plays differently. The only source of variety is
-alpha-beta's random tie-break between moves of equal value. If ties are rare,
-the sixty declared games are worth very few, and the confidence interval
-computed on sixty is a fiction.
-
-Here it is measured instead of assumed: the games are played the way the
+The champion plays DETERMINISTICALLY (search without noise at the root, then
+the most visited move), so two games with the same colors differ only if the
+OPPONENT plays differently, through alpha-beta's random tie-break between moves
+of equal value (docs/results.md, §5.1). The games are played the way the
 strength test plays them, and the distinct move sequences are counted.
 
     python game_diversity.py --weights PATH --games 60 --depth 4 --sims 50
 
-The simulations can be lowered from the 400 used in production: they change
-HOW WELL the champion plays, not the fact that it always plays the same way,
-which is the only thing that matters for this count.
+The simulations can be lowered from the 400 of the strength test: they change
+HOW WELL the champion plays, not whether it always plays the same way.
 """
 from __future__ import annotations
 
@@ -105,9 +95,8 @@ def main():
     print(f"  champion as Black  : {len(set(by_color[False]))} of {len(by_color[False])}")
     print(f"mean plies           : {np.mean(lengths):.1f}")
 
-    # The declared interval and the real one. The first divides by the nominal
-    # games, the second by the distinct ones: the ratio between the two says how
-    # much the measurement is deceiving itself.
+    # The declared interval and the real one: the first divides by the nominal
+    # games, the second by the distinct ones.
     p = total_points / args.games
     se_nom = (p * (1 - p) / args.games) ** 0.5
     se_eff = (p * (1 - p) / max(1, distinct)) ** 0.5

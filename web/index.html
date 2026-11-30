@@ -142,8 +142,7 @@ import { start } from "./app/ui.js";
 start();
 
 // Preselection from the address: ?model=runB-c200&sims=400&side=black
-// Only values that already exist among the options are accepted, so a
-// mistyped address leaves the page on its defaults instead of breaking it.
+// Only values among the options are accepted; any other leaves the default.
 const wanted = new URLSearchParams(location.search);
 for (const id of ["model", "sims", "side"]) {
   const box = document.getElementById(id);

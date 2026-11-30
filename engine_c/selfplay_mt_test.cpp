@@ -1,7 +1,7 @@
 // Test of the complete MULTI-THREAD self-play (selfplay.hpp + inference_hub.hpp
 // + dataset.hpp), with the fake backend: no LibTorch dependency.
 //
-// It checks the whole chain that runs in production -- N threads, independent
+// It checks the whole chain of a run -- N threads, independent
 // MCTS trees, a hub merging the evaluations, samples collected and written to a
 // file -- against the invariants training relies on:
 //   * every sample has pi summing to 1 and a non-empty mask

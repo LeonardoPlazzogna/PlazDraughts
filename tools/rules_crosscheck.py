@@ -1,39 +1,23 @@
 r"""
 Test positions to compare the capture-priority rules with another engine.
 
-WHY. Before using an external engine as a yardstick one must know whether it
-plays the SAME game. Italian draughts has a hierarchy of capture obligations
-that few implementations reproduce in full, and a divergence on a single tie
-case does not show up as an error: it shows up as perfectly normal games whose
-results mean nothing.
-
-Each position here isolates ONE step of the hierarchy, pitting against each
+Each position here isolates ONE step of the Italian capture hierarchy,
+pitting against each
 other two chains that are identical on all the previous criteria. For each one
 the program prints the chains the generator finds BEFORE the filter and the one
-that survives AFTER it: without the discarded ones the comparison would prove
-nothing, because it would not show that there was a choice.
+that survives AFTER it.
 
 HOW TO USE IT. Set up the position in the other engine (in CheckerBoard:
 Position -> Setup, place the pieces, choose the side to move) and look at which
-capture it proposes. If it matches on all five, the family of rules is the same
-and comparisons between the two engines are valid. If it diverges on even one,
-every game played through that engine must be thrown away.
+capture it proposes: if it matches on all five, the family of rules is the
+same.
 
     python tools/rules_crosscheck.py            positions + this engine's answer
     python tools/rules_crosscheck.py --ascii    without colors
 
-ALREADY VERIFIED against Kingsrow Italian 1.19e by Ed Gilbert, inside 64-bit
-CheckerBoard: all five positions match, including the fourth, which separates
-two chains identical in the number of pieces, in the moving piece and in the
-number of kings captured, and tells them apart only by WHEN the king is met.
-That engine therefore applies the same hierarchy down to the last step, and
-direct comparisons with it are valid.
-
-It is the only ABSOLUTE anchor available to the project: the generation ladder
-says how we change, the fixed depths say how much better we are than a search we
-know, but neither says where we stand against the state of the art. Kingsrow
-Italian is itself a neural network plus search, with a 1.7-million-position
-opening book and endgame databases up to ten pieces.
+Kingsrow Italian 1.19e by Ed Gilbert, inside 64-bit CheckerBoard, matches on
+all five positions, including the fourth, which tells two chains apart only by
+WHEN the king is met.
 """
 from __future__ import annotations
 import argparse
@@ -51,9 +35,8 @@ from play import draw_board, SQUARE_NUMBER, setup_terminal
 def detail(board, m) -> str:
     """The chain together with the squares of the captured pieces, in capture order.
 
-    Start and end alone are not enough: two different chains can end on the same
-    square, and then the list would seem to repeat the same move twice. What
-    tells them apart is what they capture.
+    Two different chains can end on the same square: what tells them apart is
+    what they capture.
     """
     chain = "x".join(str(SQUARE_NUMBER[p]) for p in m.path)
     if m.promotes:
@@ -159,9 +142,7 @@ def main():
             print(f"      {detail(pos.board, m)}")
         print(f"  expected: {expected}")
 
-        # A test that discriminates nothing is a useless test: if the generator
-        # found a single chain, the position would not test the hierarchy and
-        # would pass with any engine.
+        # Each position must offer more than one chain before the filter.
         if len(raw) < 2 and "does not capture" not in title:
             print("  WARNING: a single chain, this position does not discriminate")
         print()

@@ -1,28 +1,15 @@
-"""A `--help` that answers, for the tools driven by environment variables.
+"""A `--help` for the tools driven by environment variables.
 
-THE PROBLEM IT SOLVES. Several tools in this project take no command-line
-arguments: they are configured through environment variables. Having nothing
-that parses the command line, they ignored `--help` and started computing.
-Asking the conductor for help started a hundred-cycle run.
-
-It is the kind of defect never seen on a machine where every tool is already
-known, and that hits anyone else at the first line -- right while they are
-trying to understand what the program does. Found by trying `--help` on every
-tool of the project, one by one.
-
-NOT TO BE USED in tools that already have argparse: there it would intercept
---help and print this description INSTEAD of the list of options, which is
-exactly what whoever types --help is looking for. It really happened, on
-benchmark.py: the new options no longer appeared.
+These tools take no command-line arguments; with this, `--help` prints the
+module's description and the environment variables it reads, then exits.
+Tools with argparse do not use it.
 
 Usage, as the first line of main():
 
     from env_help import help_if_requested
     help_if_requested(__doc__, __file__)
 
-The list of variables is not written by hand: it is read from the source
-itself, so it cannot go stale. Documentation that updates itself is the only
-kind that still tells the truth six months later.
+The list of variables is read from the source itself.
 """
 from __future__ import annotations
 
@@ -37,10 +24,8 @@ _NAME = re.compile(r"[A-Z_][A-Z0-9_]*")
 def variables_read(path: str) -> list[tuple[str, str]]:
     """The environment variables the file reads, with their default value.
 
-    The source is parsed, not matched with a regular expression. A default that
-    is itself a call -- str(os.cpu_count() or 8) -- closes a parenthesis before
-    its real end, and the regular expression that used to do this job cut those
-    defaults off halfway: `--help` printed `str(os.cpu_count(`.
+    The source is parsed, so a default that is itself a call, such as
+    str(os.cpu_count() or 8), is read whole.
     """
     try:
         with open(path, encoding="utf-8") as f:
@@ -80,10 +65,7 @@ def _shown_path(path: str) -> str:
 
 
 def help_if_requested(docstring: str | None, path: str) -> None:
-    """If -h or --help is on the command line, prints the help and exits.
-
-    It does not use argparse on purpose: these tools take NO arguments, and
-    pretending they do would be worse than saying so."""
+    """If -h or --help is on the command line, prints the help and exits."""
     if not any(a in ("-h", "--help", "/?") for a in sys.argv[1:]):
         return
 

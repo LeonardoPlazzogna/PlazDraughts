@@ -17,8 +17,7 @@ Produces:
     model_jit.pt.ref    PyTorch reference output (logits + values)
 
 The last two are for parity_check.cpp on the machine with LibTorch: the C++
-engine must reproduce the same numbers within tolerance. Without that check the
-engine could run very fast and play wrongly without anyone noticing.
+engine must reproduce the same numbers within tolerance.
 """
 from __future__ import annotations
 import os
@@ -71,28 +70,18 @@ def main():
 
     # STRICT fp32 for the parity reference: on Ampere+ GPUs convolutions use
     # TF32 (10 bits of mantissa) and the two sides can differ by ~1e-3 on the
-    # logits from arithmetic alone. That noise masks the real question --
-    # whether C++ and Python compute the SAME thing -- so the comparison runs in
-    # full fp32 on both sides (parity_check.cpp calls set_tf32(false) before the
-    # forward pass). In production TF32 stays on: it is much faster and does not
-    # affect play.
+    # logits from arithmetic alone, so the comparison runs in full fp32 on both
+    # sides (parity_check.cpp calls set_tf32(false) before the forward pass).
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
 
     def reference_on(dev: str) -> np.ndarray:
         """PyTorch reference computed on `dev`, loading THE SAVED FILE.
 
-        A delicate point: re-tracing the model on the device instead of
-        reloading the one written to disk is wrong. Freezing FOLDS BatchNorm
-        into the convolutions, and that computation run in fp32 on CPU or on
-        CUDA gives slightly different weights; propagated through the residual
-        blocks they gave ~1e-3 of relative difference on the logits. The
-        comparison measured two networks with differently folded weights, not
-        two implementations.
-
-        Loading the same file the C++ loads, the only possible difference is the
-        arithmetic of the execution -- which is exactly what the parity check
-        must measure.
+        Freezing FOLDS BatchNorm into the convolutions, and that computation
+        gives slightly different weights on CPU and on CUDA: loading the same
+        file the C++ loads, the only difference left is the arithmetic of the
+        execution.
         """
         with torch.no_grad():
             t = torch.jit.load(out_path, map_location=dev)
@@ -107,11 +96,9 @@ def main():
     print(f"parity reference saved: {out_path}.input / .ref "
           f"(B={B}, policy={POLICY_SIZE}, computed on {ref_device.upper()})")
 
-    # How much do CPU and GPU differ from each other, in PyTorch ITSELF? It is
-    # the yardstick that makes the parity_check result interpretable: the two
-    # devices run different kernels, so a small difference between them is
-    # NORMAL and indicates no error. Without this number "the C++ is wrong"
-    # cannot be told apart from "the two devices compute differently".
+    # How much CPU and GPU differ from each other, in PyTorch ITSELF: the two
+    # devices run different kernels, and this is the yardstick for the
+    # parity_check result.
     if ref_device == "cpu" and torch.cuda.is_available():
         cuda_ref = reference_on("cuda")
         net.to("cpu")

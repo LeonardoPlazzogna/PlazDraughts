@@ -4,16 +4,13 @@ Evaluators for the MCTS: given a position they return (priors, value).
   value  : float in [-1, 1] from the point of view of the side to move
 
 BATCH interface: `evaluate_batch(list[Position]) -> list[(priors, value)]`
-evaluates many positions in ONE forward pass. It is the key to leaf batching:
-it amortizes the per-call overhead (numpy -> torch, kernel launches) and makes
-the GPU usable (at batch size 1 it sits idle).
+evaluates many positions in ONE forward pass, for leaf batching.
 
 The RAW forward pass (planes -> logits/values) and the construction of the
-PRIORS are kept apart on purpose: the first is the only part that touches the
-network (and on GPU it lives in the inference server process, see
-inference_server.py), the second is plain numpy logic shared by the local and
-the remote evaluator. So the two paths give the same priors BY CONSTRUCTION,
-not by coincidence -- and that is tested (tests/test_inference_server.py).
+PRIORS are separate: the first is the only part that touches the network (on
+GPU it runs in the inference server process, see inference_server.py), the
+second is numpy code shared by the local and the remote evaluator, so the two
+give the same priors (tests/test_inference_server.py).
 """
 from __future__ import annotations
 import numpy as np
@@ -28,9 +25,8 @@ def priors_from_logits(pos, logits_row: np.ndarray):
 
     Index collisions (multiple captures sharing their first step): softmax over
     the DISTINCT indices only (the shared logit is not counted twice), then the
-    probability of an index is split evenly among the moves sharing it. The
-    model cannot tell them apart, so an even split is the principled choice,
-    and the priors always sum to 1.
+    probability of an index is split evenly among the moves sharing it, so the
+    priors always sum to 1.
     """
     moves, indices = legal_actions(pos)
     if not moves:
@@ -70,8 +66,8 @@ class NetEvaluator:
         self.device = device
         # BatchNorm folded into the convolutions, plus inference fusions:
         # torch.jit.freeze inlines the weights as constants and folds the BN,
-        # optimize_for_inference applies the fusions. Safe fallback: if anything
-        # cannot be traced, the plain network is used (no change in behavior).
+        # optimize_for_inference applies the fusions. If anything cannot be
+        # traced, the plain network is used (same behavior).
         # The trace uses a batch > 1 so the batch dimension stays dynamic (the
         # reshape uses x.size(0)).
         self.net = net

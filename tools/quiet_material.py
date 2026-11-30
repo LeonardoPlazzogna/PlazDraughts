@@ -2,15 +2,12 @@ r"""
 Material balance in QUIET positions, in the games against the external engine.
 
 It replays the games recorded by kingsrow.py and, for each one, counts the
-material from our champion's point of view in every quiet position: one where
+material from the champion's point of view in every quiet position: one where
 the side to move has no capture available. With mandatory captures the count
-oscillates inside every exchange, so measuring it at every ply would only say
-that an exchange is under way.
+oscillates inside every exchange.
 
 These counts give the material table of chapter 8 of the thesis and the data of
-the figure on the peak advantage (results/series/*_quiet_peak_*.csv). The
-original script had been lost; this reconstruction reproduces all eight figures
-of the table.
+the figure on the peak advantage (results/series/*_quiet_peak_*.csv).
 
 A KING COUNTS AS ONE PIECE. The table counts pieces, not weighted material: with
 the king at 3 (the weight selfplay.py uses to adjudicate truncated games) the
@@ -51,7 +48,7 @@ RUN = {
 
 
 def notation(m) -> str:
-    """The move as kingsrow.py writes it: dark squares numbered 1..32."""
+    """The move as kingsrow.py writes it: dark squares numbered 1..32 as the FID does."""
     s = "x".join(str(SQUARE_NUMBER[p]) for p in m.path) if m.is_capture \
         else f"{SQUARE_NUMBER[m.frm]}-{SQUARE_NUMBER[m.to]}"
     return s + ("=D" if m.promotes else "")

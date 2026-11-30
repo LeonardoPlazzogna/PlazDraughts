@@ -1,24 +1,13 @@
 """
 Calibration of the TRAINING parameters on data already collected.
 
-WHY IT EXISTS. The obvious protocol for comparing two learning rates is to run
-two short runs and see which champion is stronger. It is wrong, or rather: it is
-a confounded experiment. Each of the two runs generates its OWN self-play, so
-the two final networks differ for two reasons at once -- the parameter and the
-games seen -- and the comparison does not separate the two. With ten cycles the
-variance between two sets of games is easily larger than the effect one wants
-to measure.
+The buffer of the run is frozen once and all the candidates are trained ON THE
+SAME samples, starting from the SAME initial champion: the only difference
+between two candidates is the parameter.
 
-Here the buffer of the run is frozen once and all the candidates are trained ON
-THE SAME samples, starting from the SAME initial champion. The only difference
-between two candidates is the parameter. It is a paired design: more precise,
-and incidentally much faster, because it generates no games.
-
-WHAT IT MEASURES AND WHAT IT DOES NOT. The metrics computed here are on held-out
-data, never seen in training, and say how closely each candidate follows its own
-targets. They do NOT say which one plays better: a network can fit the visit
-distribution better and play worse. That takes compare.py, and the script prints
-the ready-made commands at the end.
+The metrics are on held-out data, never seen in training, and say how closely
+each candidate follows its own targets, not which one plays better: that takes
+compare.py, whose commands the script prints at the end.
 
 THE EMA IS ON. The candidates are trained with the defaults of train_on_samples,
 which keep the weight EMA on (use_ema=True), while the conductor turns it off
@@ -79,9 +68,7 @@ def evaluate(net, samples, device: str) -> dict:
     """Metrics on held-out samples, with the entropy decomposition.
 
     The policy loss cannot go below the entropy of the target: the difference
-    between the two IS the divergence between network and search. Reporting
-    them separately avoids confusing "the network does not follow the target"
-    with "the target is spread out", which call for opposite remedies.
+    between the two IS the divergence between network and search.
     """
     net.to(device).eval()
     X = torch.from_numpy(np.stack([s[0] for s in samples])).to(device)
@@ -98,14 +85,7 @@ def evaluate(net, samples, device: str) -> dict:
         pol += float(-(pb * logp).sum(dim=1).sum())
         ent += float(-(pb * torch.log(pb.clamp_min(1e-12))).sum(dim=1).sum())
         # The logits of the head are in the order [win, draw, loss] (model.py),
-        # so z=+1 must land on class 0. The previous version wrote z.sign()+1,
-        # which sends +1 to class 2 -- that is, LOSS -- and -1 to class 0. The
-        # classes were swapped, and the consequence was misleading in the worst
-        # way: the more the model learned, the worse the loss looked. On a real
-        # buffer it gave 4.0 at two epochs and 6.4 at thirty, when pure chance
-        # over three classes is worth 1.10 -- a model cannot be four times worse
-        # than chance on data it has just seen, and that number had to be read
-        # as a defect of the measurement.
+        # so z=+1 lands on class 0.
         cls = ((zb <= 0).long() + (zb < 0).long())   # +1,0,-1 -> 0,1,2
         val += float(F.cross_entropy(wdl, cls, reduction="sum"))
         n += len(xb)
@@ -115,8 +95,7 @@ def evaluate(net, samples, device: str) -> dict:
 
 
 def main():
-    # A --help that answers: these tools take no arguments, so without this
-    # line they would start computing (see env_help.py).
+    # --help (see env_help.py).
     from env_help import help_if_requested
     help_if_requested(__doc__, __file__)
     if len(sys.argv) < 3:
@@ -142,8 +121,7 @@ def main():
     if not buffer:
         raise SystemExit("the buffer is empty")
 
-    # deterministic split: the same held-out samples for every candidate,
-    # otherwise the comparisons would not be paired
+    # deterministic split: the same held-out samples for every candidate
     rng = np.random.default_rng(SEED)
     idx = rng.permutation(len(buffer))
     n_hold = max(1, int(len(buffer) * HOLDOUT))

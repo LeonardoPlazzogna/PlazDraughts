@@ -22,8 +22,7 @@ __pycache__/
 *.o
 *.obj
 # Windows: build.ps1 copies the LibTorch DLLs next to the executable (Windows has
-# no rpath). They are a few gigabytes, and would end up in the repository at the
-# first careless "git add .".
+# no rpath); they are a few gigabytes.
 *.dll
 *.lib
 *.pdb
@@ -43,9 +42,12 @@ model_jit.pt
 *.pt.input
 *.pt.ref
 preflight_report_*.txt
-# Benchmark reports: one per launch, with the time in the name. They are for
-# sending back to whoever asked for the measurement, not for keeping here.
+# Benchmark reports: one per launch, with the time in the name.
 bench_*.txt
+# The CheckerBoard engine's build (checkerboard/build.sh) and package
+# (checkerboard/tools/package.py).
+checkerboard/build/
+checkerboard/dist/
 # Outputs of tools/ab_value_discount.py and tools/sweep_train.py.
 ab_value_discount/
 sweep/

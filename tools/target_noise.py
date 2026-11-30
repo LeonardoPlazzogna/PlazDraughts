@@ -1,12 +1,6 @@
 r"""
 How much of the policy target no network could ever predict.
 
-THE QUESTION. The divergence between network and search has stayed at about
-0.13 nats for two hundred cycles, and it does not go down even when training
-fifteen times longer. Before concluding that the network lacks capacity,
-something simpler has to be ruled out: that part of that residual is
-IRREDUCIBLE.
-
 The target is not a function of the position. It is the visit distribution of a
 search in which, at the root, the priors are mixed with Dirichlet noise drawn at
 random every time. Two searches on the SAME position therefore give different
@@ -19,16 +13,11 @@ it is the point that minimizes the expected divergence -- so the floor is
 
     E[ KL(pi_k || pi_bar) ]
 
-If this number is close to 0.13, the network has already extracted all the
-signal and the residual is the draw: more capacity or more epochs cannot help at
-all. If instead it is much smaller, the residual is signal not yet learned, and
-capacity is back in play.
+It is compared with the divergence between network and search (see
+diagnose_targets.py): the part above this floor is signal not yet learned.
 
-THE CONTROL. Everything is repeated WITHOUT noise. This search is then
-deterministic -- same position, same network, same budget, same visits -- so the
-control must come out at exactly 0.0000 (measured: 0.0000 on 150 positions). Any
-other value would mean that the variability comes from something else, and the
-main measurement would not mean what it is believed to mean.
+THE CONTROL. Everything is repeated WITHOUT noise: the search is then
+deterministic, and the control must come out at exactly 0.0000.
 
 USAGE
     DAMA_WEIGHTS_DIR=diag DAMA_DEVICE=cuda python tools/target_noise.py
@@ -62,8 +51,8 @@ SEED = int(os.environ.get("DAMA_TN_SEED", "20260808"))
 
 
 def positions(ev, n: int, rng):
-    """Positions collected by playing, so they come from the same distribution
-    the network is trained on -- not from an artificial sampling."""
+    """Positions collected by playing, from the distribution the network is
+    trained on."""
     out, pos, plies = [], Position(), 0
     while len(out) < n:
         if pos.is_terminal() or plies > 250:
@@ -104,8 +93,7 @@ def mean_kl(ev, pos_list, with_noise: bool):
 
 
 def main():
-    # A --help that answers: these tools take no arguments, so without this
-    # line they would start computing (see env_help.py).
+    # --help (see env_help.py).
     from env_help import help_if_requested
     help_if_requested(__doc__, __file__)
     ckpt = os.path.join(WEIGHTS, "champion.pt")

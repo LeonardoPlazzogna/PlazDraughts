@@ -12,11 +12,6 @@
  *       2. if tied, capture with a KING rather than with a man;
  *       3. if tied, capture the largest number of kings;
  *       4. if tied, meet a king as early as possible in the chain.
- *
- * Rules 2 to 4 are what separate Italian draughts from every other variant, and
- * they are the reason this file is ported literally instead of rewritten: a
- * board that looks right while applying English rules produces normal-looking
- * games that are not the same game.
  */
 import {
   EMPTY, N_SQUARES, DIRS_ALL, rowOf, colOf, sq, onBoard, colorOf, isKing, isMan,
@@ -146,8 +141,8 @@ export function applyMove(board, move, color) {
 /**
  * True if `color` has at least one capture available.
  *
- * One jump per piece is enough here -- the answer is a yes/no plane for the
- * network, not a move list -- and it costs a fraction of generating the chains.
+ * One jump per piece is enough: the answer is a yes/no plane for the network,
+ * not a move list.
  */
 export function hasCapture(board, color) {
   for (let s = 0; s < N_SQUARES; s++) {

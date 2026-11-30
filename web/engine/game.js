@@ -11,13 +11,11 @@ import { generateLegalMoves, applyMove } from "./moves.js";
 /**
  * Plies without a capture or a promotion after which the game is drawn.
  *
- * NOT the official rule, and knowingly so: the FID rules count 40 moves of the
- * side being counted, with at least one king a side and on a player's request,
- * and above all they reset the count on every MAN move. Here the count resets
- * only on a capture or a promotion, so games end EARLIER than the official rule
- * allows. It is left as it is because changing it changes the game: every
- * measurement already published used this criterion, and the C++ engine and the
- * Python one would have to change together. docs/results.md, section 9.
+ * The project's rule, not the FID's: the FID counts 40 moves of the side being
+ * counted, with at least one king a side and on a player's request, and resets
+ * the count on every man move. Here the count resets only on a capture or a
+ * promotion, so games end earlier than under the official rule; the Python and
+ * C++ engines use the same rule. docs/results.md, section 9.
  */
 export const NO_PROGRESS_DRAW = 80;
 

@@ -1,25 +1,20 @@
 """
 Multi-process PARALLEL self-play and arena, on a persistent worker pool.
 
-Self-play in Python is GIL-bound: one game at a time uses ~1 core. Here N worker
-processes play games in parallel, each with torch limited to **1 thread** (so
-as not to oversubscribe: N processes x 1 thread = N cores). Without an inference
+N worker processes play games in parallel, each with torch limited to
+**1 thread** (N processes x 1 thread = N cores). Without an inference
 server each worker holds a CPU copy of the network; with one
 (inference_server.py, typically on GPU) the workers delegate every evaluation to
 the process that owns the device.
 
-The functions are at module level because Windows spawn must be able to import
-them (no closures).
+The functions are at module level, so that Windows spawn can import them.
 """
 from __future__ import annotations
 import multiprocessing as mp
 import os
 
 
-# 10 and not 4: see the longer comment in conductor.py. In short, 4 had never
-# been verified, and measuring how many arena games are really distinct shows
-# that it is not enough -- the repetitions enter the SPRT as if they were
-# independent trials.
+# Sampled opening plies of each arena game (see conductor.py).
 ARENA_TEMP_PLIES = int(os.environ.get("DAMA_ARENA_TEMP_PLIES", "10"))
 
 
@@ -29,14 +24,8 @@ def play_arena_game(eval_a, eval_b, n_sims, batch_size, a_is_white, seed,
     1.0 win, 0.5 draw, 0.0 loss.
 
     The first `temp_plies` plies are SAMPLED from the visits instead of played
-    greedily. Without that the arena is fully deterministic -- no Dirichlet
-    noise and a deterministic network -- and then every game with the same
-    colors is THE SAME game: playing 30 of them gives exactly the same
-    information as playing 2. Verified experimentally: four different seeds
-    gave the very same result, and promotion (the gate that decides whether the
-    network improves) in fact rested on 2 games. A few sampled plies diversify
-    the openings without distorting the measurement, and they apply to both
-    sides.
+    greedily, for both sides: with no Dirichlet noise and a deterministic
+    network, every game with the same colors would otherwise be the same game.
     """
     import numpy as np
     from mcts import MCTS
@@ -101,13 +90,8 @@ def _pp_load(path):
     return _PP["nets"][path][1]
 
 
-# A failed game is discarded because the run must go on, but the CAUSE must be
-# reported at least once. Silently swallowing the exception loses data without
-# saying how much or why, and the only symptom is a lower sample count, which
-# varies from cycle to cycle anyway.
-#
-# Once per process, not at every game: if the fault is systematic it would print
-# one line per game and flood the log exactly when it needs to be read.
+# A failed game is discarded and the run goes on; the cause is printed once per
+# process.
 _already_reported = False
 
 
@@ -143,9 +127,9 @@ class WorkerPool:
     """Persistent worker pool for the whole run.
 
     With `server` (InferenceServer) the workers load no networks of their own
-    and delegate every evaluation to the process that owns the GPU: this is the
-    path that makes parallelism useful on GPU (see inference_server). Without
-    `server`: one copy of the network per worker, on CPU.
+    and delegate every evaluation to the process that owns the GPU (see
+    inference_server). Without `server`: one copy of the network per worker, on
+    CPU.
     """
 
     def __init__(self, net_kwargs, n_workers: int, server=None):
@@ -166,10 +150,8 @@ class WorkerPool:
     def arena(self, a_path, b_path, n_games, n_sims, batch, base_seed):
         """Returns A's (wins, draws, losses).
 
-        Counts rather than a mean: the SPRT (sprt.py) needs the SPREAD of the
-        outcomes, not just the score -- with many draws the real variance is
-        much lower than the binomial one, and using it shortens the matches for
-        the same statistical guarantees.
+        Counts rather than a mean: the SPRT (sprt.py) uses the spread of the
+        outcomes, not just the score.
         """
         tasks = [(a_path, b_path, i % 2 == 0, base_seed + i, n_sims, batch)
                  for i in range(n_games)]

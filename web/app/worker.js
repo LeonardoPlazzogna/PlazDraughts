@@ -1,11 +1,8 @@
 /**
  * The engine, in a worker.
  *
- * The search is hundreds of network calls and it runs for a second or more.
- * On the page's own thread that means a board that does not repaint, a button
- * that does not react and, on a phone, a browser that offers to kill the tab.
- * Here it runs beside the page instead, which stays responsive and can show
- * what is going on.
+ * The search runs here, off the page's thread, so the page stays responsive
+ * while the engine thinks.
  *
  * The protocol is three messages:
  *   {type:"load",  model}  -> {type:"ready"}          the network, or none
@@ -43,15 +40,13 @@ self.onmessage = async (ev) => {
       try {
         const { evaluator: net } = await createNetEvaluator(msg.model);
         evaluator = net;
-        // One throwaway evaluation: the first call through the runtime pays for
-        // compiling the model, and that cost should land here, while the page
-        // says "loading", not on the engine's first move.
+        // One throwaway evaluation: the first call compiles the model, while the
+        // page still says "loading".
         await evaluator.evaluateBatch([new Position()]);
         self.postMessage({ type: "ready", model: msg.model });
       } catch (err) {
-        // A network that will not load must not take the game down with it:
-        // the search works without one, so it falls back and the page is told
-        // what it is really playing against.
+        // A network that does not load: the search goes on without one, and the
+        // page is told.
         evaluator = new UniformEvaluator();
         self.postMessage({
           type: "ready", model: null,
@@ -71,8 +66,7 @@ self.onmessage = async (ev) => {
         self.postMessage({ type: "move", move: null, seconds: 0 });
         return;
       }
-      // The engine plays the most visited move -- the visits, not the priors,
-      // are what the search actually concluded.
+      // The engine plays the most visited move.
       const best = ranked[0];
       self.postMessage({
         type: "move",

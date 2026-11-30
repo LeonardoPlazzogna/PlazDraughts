@@ -1,11 +1,8 @@
 """
 Tests of the exclusive lock on the weights folder (runlock.py).
 
-The test that matters is the fourth: the lock must be released when the process
-holding it is KILLED OUTRIGHT, without being able to run any cleanup. It is the
-real scenario -- the OOM killer, a pod switched off -- and the only reason an
-operating-system lock is used instead of a file with the PID inside. If this
-test did not pass, after every crash the folder would stay locked forever.
+The fourth test: the lock is released when the process holding it is KILLED
+OUTRIGHT, without being able to run any cleanup.
 """
 from __future__ import annotations
 
@@ -62,7 +59,7 @@ def _child(d: str) -> str:
 
 
 def test_lock_across_processes_and_release_after_kill():
-    """The case that justifies the whole design choice."""
+    """The holder is killed outright."""
     with tempfile.TemporaryDirectory() as d:
         p = subprocess.Popen([sys.executable, "-c", _child(d)],
                              stdout=subprocess.PIPE, text=True)
@@ -70,7 +67,7 @@ def test_lock_across_processes_and_release_after_kill():
             assert p.stdout.readline().strip() == "TAKEN", \
                 "the child did not take the lock"
 
-            # 1) while the child is alive, we must NOT be able to get in
+            # 1) while the child is alive, the lock cannot be taken
             try:
                 with acquire(d):
                     raise AssertionError(

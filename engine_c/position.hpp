@@ -51,8 +51,7 @@ public:
         return static_cast<float>(*r * perspective);
     }
 
-    // new Position after `move` (this one is not modified; no push/pop,
-    // unlike chess -- see chapter 1 of the thesis)
+    // new Position after `move` (this one is not modified)
     Position play(const Move& m) const {
         Board nb = apply_move(board, m, turn);
         bool progressed = m.is_capture() || m.promotes;
@@ -66,8 +65,7 @@ private:
 };
 
 // Key for caches/transpositions: exact equality on the content (board + side to
-// move), not an incremental Zobrist hash -- the same choice as game.py:key().
-// Like the Python key it ignores the no-progress counter.
+// move), as game.py:key(); it ignores the no-progress counter.
 struct PositionKey {
     Board board;
     int turn;

@@ -1,13 +1,8 @@
 /**
- * The browser rules against the references the project already trusts.
+ * The browser rules against numbers produced by the other implementations:
  *
- * The risk of a third implementation of the rules -- after Python and C++ -- is
- * not that it crashes: it is that it plays a game that looks like Italian
- * draughts and is not. So this file does not check the port against itself. It
- * checks it against numbers produced elsewhere:
- *
- *   - the perft counts of engine_c/perft.cpp, which the C++ engine and the
- *     Python generator already agree on down to the last node;
+ *   - the perft counts of engine_c/perft.cpp, on which the C++ engine and the
+ *     Python generator agree down to the last node;
  *   - the five positions of tools/rules_crosscheck.py, each isolating one of
  *     the Italian capture-priority rules, and verified against an external
  *     engine.

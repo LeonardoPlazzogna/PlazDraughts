@@ -52,17 +52,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      # requirements.txt deliberately leaves PyTorch out: the right build depends
-      # on the machine. Here it is the CPU-only one.
+      # requirements.txt leaves PyTorch out; here it is the CPU-only build.
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
-      # Discovered, not listed, as in the preflight: a test added later runs
-      # without editing this file. The two C++ integration tests build the
-      # binaries they need with g++.
+      # Discovered, not listed, as in the preflight. The two C++ integration
+      # tests build the binaries they need with g++.
       - name: Test suite
         env:
           PYTHONUNBUFFERED: "1"
@@ -93,9 +91,22 @@ jobs:
         with:
           node-version: "22"
 
-      # No install step: the port is plain ES modules and the tests use the
-      # runner built into Node. They do not check the port against itself but
-      # against the numbers the other two implementations already agree on:
-      # perft, the encoder checksums, and the visit counts of mcts.py.
+      # No install step: plain ES modules and the test runner built into Node.
+      # The expected numbers come from the other two implementations: perft, the
+      # encoder checksums, and the visit counts of mcts.py.
       - name: Rules, encoder and search parity
         run: node --test web/test/*.test.js
+
+      - name: The networks match their manifest
+        run: |
+          python - <<'PY'
+          import hashlib, json, sys
+          bad = 0
+          for m in json.load(open("web/models/models.json")):
+              path = "web/models/" + m["file"]
+              blob = open(path, "rb").read()
+              if len(blob) != m["bytes"] or hashlib.sha256(blob).hexdigest() != m["sha256"]:
+                  print("mismatch:", m["file"]); bad += 1
+          print(f"{'FAILED' if bad else 'ok'}: networks match their manifest")
+          sys.exit(1 if bad else 0)
+          PY

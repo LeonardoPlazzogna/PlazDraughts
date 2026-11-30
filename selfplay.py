@@ -57,16 +57,8 @@ def _root_q_spread(root) -> float:
     between the best and the worst value among the visited children (from the
     point of view of the side to move, so Q is negated as in the PUCT descent).
 
-    It is the number that says whether spending more on search makes sense.
-    With a high policy entropy there are two opposite cases, which cannot be
-    told apart without it:
-      * SMALL spread -> the Q values are close and the value head does not
-        discriminate; the visit distribution is necessarily diffuse, and
-        neither more simulations nor better search algorithms (Gumbel,
-        sequential halving) can sharpen it. The bottleneck is the network,
-        not the search.
-      * LARGE spread -> the Q values differ but the visits stay spread out:
-        PUCT is exploring too much, and lowering c_puct fixes it for free.
+    A small spread: the value head does not tell the moves apart. A large spread
+    with diffuse visits: PUCT explores widely (c_puct).
     """
     qs = [-st.Q for st in root.children.values() if st.N > 0]
     return (max(qs) - min(qs)) if len(qs) >= 2 else 0.0
@@ -96,19 +88,8 @@ def play_game(evaluator, n_sims: int = 100, temp_moves: int = 12,
     DISTANCE from the end: a position d plies before the end gets z * gamma^d.
     With 1.0 (the default) nothing changes.
 
-    What it is for. Without a discount, in a won position every move is worth
-    +1 and the search has no way to prefer one: the visits spread almost
-    uniformly and the network learns to be indifferent. With four kings
-    against one, every legal move is valued +1.000 and the visits spread
-    evenly among them, so the engine shuffles until the no-progress rule ends
-    the game in a draw. With the discount, winning sooner is worth more than
-    winning later, the tie is broken and the search finds a direction again.
-
-    What it does NOT fix: drawn games are labelled zero, and a discounted zero
-    is still zero. If a won position is squandered all the way to a
-    no-progress draw, this mechanism does not recover it -- it acts only inside
-    games that someone actually won, making it more attractive to win them
-    sooner.
+    With a discount, winning sooner is worth more than winning later; drawn
+    games stay at zero.
     """
     from metrics import entropy_of
     rng = np.random.default_rng(seed)

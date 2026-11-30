@@ -3,35 +3,22 @@
     python usable_cores.py
     python usable_cores.py --repeats 5
 
-It is needed because on rented machines the two numbers do not coincide: the
-machine is shared and a quota limits how much each guest gets, so the effective
-cores can be a fraction of the declared ones. Sizing the engine threads on the
-declared number means asking for more than there are.
+On a shared machine a quota can limit each guest to a fraction of the
+declared cores.
 
-TWO ROUTES, and the first is much better than the second.
+TWO ROUTES:
 
 1. THE QUOTA DECLARED BY THE SYSTEM (Linux only). The limit imposed on the
    container is read from a file: it is exact, immediate and unaffected by the
    load. When it exists, it is the answer.
 
 2. THE SATURATION TEST (everywhere). The machine is filled with processes and
-   the work done is compared with that of a single process. It is the only
-   route when there is no quota, but it is NOISY: it measures how free the
-   machine is right now, not how much it could give you, and two consecutive
-   measurements on an idle machine can differ by nearly a factor of two. That is
-   why it is repeated and the MAXIMUM is kept -- the repetition least disturbed
-   by other people's load -- and the spread is reported instead of hidden.
+   the work done is compared with that of a single process. It measures how
+   free the machine is right now, so it is repeated: the MAXIMUM is kept and
+   the spread is reported. The processes start TOGETHER, after a barrier.
 
-THE BARRIER. The processes must start TOGETHER: on Windows each one is created
-from scratch and starting costs time, so without a barrier the first ones work
-while the last ones do not exist yet, find little competition and inflate the
-total -- to the point of reporting more usable cores than the machine declares,
-which is absurd on its face.
-
-WHY IT LIVES IN A SEPARATE FILE, and not inside benchmark.py where it is used:
-on Windows the child processes re-import the main module. If that module imports
-torch, dozens of children import it dozens of times and the measurement never
-ends. Verified: inside the benchmark it hung, here it takes a few seconds.
+The file imports no torch: on Windows the child processes re-import the main
+module.
 """
 from __future__ import annotations
 
@@ -43,10 +30,7 @@ import time
 DURATION = 1.0
 WAIT_MAX = 30.0
 # How long ONE measurement round is allowed before it is declared stuck, and how
-# long the whole measurement. They are needed because a round may never finish:
-# a pool of 32 processes was observed hanging for over twenty hours, the parent
-# stuck inside map() and the children idle. Without a limit, whoever runs the
-# preflight sees the command stuck and no message.
+# long the whole measurement.
 ROUND_MAX = WAIT_MAX + DURATION + 60.0
 TOTAL_MAX = 420.0
 
@@ -57,8 +41,7 @@ _count = 0
 def declared_quota() -> float | None:
     """Cores granted by the system, if the system declares them (Linux cgroup).
 
-    Exact and instantaneous: when it exists, it is worth more than any
-    measurement."""
+    Exact and instantaneous."""
     try:                                    # cgroup v2
         with open("/sys/fs/cgroup/cpu.max") as f:
             q, p = f.read().split()
@@ -108,15 +91,9 @@ def _solo_rate() -> float:
 def by_saturation(repeats: int = 3) -> tuple[list[float], int]:
     """Returns the results and how many processes could really be used.
 
-    The number of processes ADAPTS. Asking for too many, Windows refuses with
-    "the paging file is too small" (error 1455): every new process commits
-    memory, and if the parent has already loaded torch the limit comes early. It
-    happened when this measurement was called from the benchmark, where the
-    parent has torch in memory: on its own it worked, from there it did not.
-
-    Measuring with fewer processes is better than not measuring: it is enough
-    that they are more than the expected cores, otherwise the processes would be
-    counted instead of the CPU.
+    The number of processes ADAPTS: when Windows refuses more with "the paging
+    file is too small" (error 1455), the measurement goes on with fewer, as long
+    as they are more than the expected cores.
     """
     declared = os.cpu_count() or 1
     cap = 60 if os.name == "nt" else 96
@@ -135,11 +112,8 @@ def by_saturation(repeats: int = 3) -> tuple[list[float], int]:
                 ready = ctx.Value("i", 0)
                 with ctx.Pool(n_procs, initializer=_init,
                               initargs=(ready, n_procs)) as p:
-                    # map_async().get(timeout) and not map(): map waits forever,
-                    # and if the pool breaks -- which on Windows happens when
-                    # dozens of processes are requested -- it hangs, and so do
-                    # the children. With the deadline, leaving the with block
-                    # calls terminate() and closes them.
+                    # map_async().get(timeout): with the deadline, leaving the
+                    # with block calls terminate() and closes the children.
                     tot = sum(p.map_async(burn, range(n_procs))
                                .get(timeout=ROUND_MAX))
                 results.append((tot / DURATION) / rate if rate else 0.0)

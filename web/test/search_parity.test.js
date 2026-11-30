@@ -4,12 +4,12 @@
  * With a uniform evaluator and no Dirichlet noise nothing in the search is
  * random: the tree is a deterministic function of the rules, the PUCT formula,
  * the leaf batching and the virtual loss. So the visit counts of the two
- * implementations must agree EXACTLY, and a single mismatch points at one of
- * those four -- the parts a port gets subtly wrong while still looking fine.
+ * implementations must agree EXACTLY, and a mismatch points at one of those
+ * four.
  *
  * The expected numbers come from mcts.py through
- * web/test/fixtures/make_fixtures.py; regenerate them there if the search ever
- * changes on purpose.
+ * web/test/fixtures/make_fixtures.py, which regenerates them when the search
+ * changes.
  *
  * Run: node --test web/test/search_parity.test.js
  */

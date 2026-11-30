@@ -1,17 +1,13 @@
 // ARENA: two networks play each other; the winner becomes the new champion.
 // Faithful port of parallel.py:play_arena_game / WorkerPool.arena.
 //
-// Deliberate differences from self-play (selfplay.hpp), all for consistency
-// with the Python behavior this phase must reproduce:
+// Differences from self-play (selfplay.hpp), as in the Python arena:
 //
 //   * NO Dirichlet noise at the root, and temperature only for the first
 //     `temp_plies` plies (see ArenaConfig); after that both sides play greedy
-//     (most visited move). The arena measures strength, it does not generate
-//     data: more exploration would distort the comparison.
+//     (most visited move).
 //   * Truncation at max_plies counts as a DRAW, not as a material
-//     adjudication. Self-play adjudicates by material because there a learning
-//     signal is needed even from an interrupted game; here adjudicating by
-//     material would change the promotions compared with the Python pipeline.
+//     adjudication.
 //   * The two sides use DIFFERENT evaluators (two networks), alternating White
 //     by game index, exactly as the Python conductor does.
 #pragma once
@@ -32,58 +28,29 @@ struct ArenaConfig {
     int n_sims = 400;
     float c_puct = 1.5f;
     // Exploration of side B. Negative = "use the same value as A", which is the
-    // normal case (promotion arena: two networks, same search).
-    //
-    // It serves to measure the SEARCH instead of the network: with the very
+    // normal case (promotion arena: two networks, same search). With the very
     // same network on both sides and two different c_puct values, whoever wins
-    // has the better search. It is the only way to answer the question left
-    // open by the analysis of the run -- the sharpness of the policy target can
-    // already be measured, the PLAYING STRENGTH cannot, and the two do not
-    // coincide.
+    // has the better search.
     float c_puct_b = -1.0f;
     // Simulations of side B. Negative = same as A (the normal case).
-    //
-    // It answers a budget question that observation alone does not settle:
-    // whether doubling the simulations is worth more than the half of the
-    // games that the doubling costs. Same network on both sides, different
-    // budgets, and the score says how much the extra search is worth.
     int n_sims_b = -1;
     // Leaf batching of side B. Negative = same as A.
-    //
-    // It answers the question the normal arena CANNOT ask: does more batching
-    // make the search worse? With the same network on both sides and two
-    // different batch sizes, whoever wins has the better search. In the
-    // promotion arena both sides use the same value, so any degradation cancels
-    // out on both sides and the score stays at 0.5: the defect would be
-    // invisible exactly to the measurement that should detect it.
     int batch_size_b = -1;
     int batch_size = 8;
     int max_plies = 300;
-    // Opening plies played by sampling from the visits instead of greedy.
-    //
-    // Without this the arena is COMPLETELY DETERMINISTIC: no Dirichlet noise +
-    // a deterministic network = every game with the same colors is the very
-    // same game, and playing 30 of them gives exactly the same information as
-    // playing 2 (one per color). Also verified experimentally on the Python
-    // arena, which had the same defect: four different seeds produced the very
-    // same result.
-    //
-    // A few sampled plies are enough to diversify the openings without
-    // distorting the strength measurement, and since they apply to both sides
-    // they favor neither. It is the equivalent of the opening book the chess
-    // project uses for the same purpose. The conductor passes
-    // DAMA_ARENA_TEMP_PLIES (10 by default); 4 is only the default for direct use.
+    // Opening plies played by sampling from the visits instead of greedy, for
+    // both sides: with no Dirichlet noise and a deterministic network, every
+    // game with the same colors would otherwise be the same game. The conductor
+    // passes DAMA_ARENA_TEMP_PLIES (10 by default); 4 is the default for direct
+    // use.
     int temp_plies = 4;
 };
 
 // One game A vs B. Returns A's score: 1.0 win, 0.5 draw, 0.0 loss. `a_is_white`
 // decides which side A plays.
 // `out_sig`, if given, receives a fingerprint of the sequence of moves played.
-// It serves to count how many DIFFERENT games a match really contains: without
-// Dirichlet noise and with deterministic networks, two games that start the
-// same continue the same, so the number of games played and the number of
-// independent games do not coincide, and confidence intervals are computed on
-// the latter.
+// It counts how many DIFFERENT games a match contains, on which the
+// confidence intervals are computed.
 inline double play_arena_game(IEvaluator& eval_a, IEvaluator& eval_b,
                               const ArenaConfig& cfg, bool a_is_white,
                               unsigned seed, uint64_t* out_sig = nullptr,
@@ -125,10 +92,7 @@ inline double play_arena_game(IEvaluator& eval_a, IEvaluator& eval_b,
         plies++;
     }
 
-    // The LENGTH serves whoever compares two search configurations: changing
-    // the leaf batching changes the games a little, and without this number
-    // "games per hour" would mix the machine's speed with how much work there
-    // was to do.
+    // The LENGTH, to compare two search configurations on time per ply.
     if (out_plies) *out_plies = plies;
 
     // Truncation -> draw (0), like "pos.result() or 0" on the Python side.
@@ -146,9 +110,7 @@ struct ArenaResult {
     // the match replayed the same games several times and its uncertainty is
     // that of `distinct` games, not of `games`.
     int distinct = 0;
-    // Plies played in total and mean per game. The cost of a game is
-    // proportional to its length, so without this two configurations cannot be
-    // compared on time per game.
+    // Plies played in total and mean per game.
     long long plies = 0;
     double plies_mean = 0.0;
 };
@@ -198,9 +160,7 @@ inline ArenaResult parallel_arena(int n_games, int n_threads,
     if (n_games > 0) res.plies_mean = (double)res.plies / n_games;
     // Two games with the same move sequence are the same game, even with
     // different indices: here the really different ones are counted. The color
-    // is deliberately NOT part of the fingerprint -- a trajectory already seen
-    // brings no new information about the game, from whichever side it is
-    // watched.
+    // is NOT part of the fingerprint.
     res.distinct = (int)std::unordered_set<uint64_t>(sigs.begin(), sigs.end()).size();
     return res;
 }

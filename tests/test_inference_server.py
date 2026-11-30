@@ -2,14 +2,10 @@
 Tests of the INFERENCE SERVER (inference_server.py).
 
 The central check is PARITY: the evaluations obtained through the server must
-coincide with those of the local evaluator on the same positions. The risk of
-this architecture is not slowness but a self-play that plays in a subtly
-different way without anyone noticing -- exactly as for the C++ port of the
-engine.
+coincide with those of the local evaluator on the same positions.
 
-Here the server runs on the "cpu" device, with no CUDA needed: the logic
-tested is identical to the one that would run on a GPU, only where the forward
-pass happens changes.
+Here the server runs on the "cpu" device, with no CUDA needed: only where the
+forward pass happens changes on a GPU.
 """
 from __future__ import annotations
 import os

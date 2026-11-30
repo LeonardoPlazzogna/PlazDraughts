@@ -4,37 +4,21 @@ Training loop for Italian draughts.
   loss = masked policy CE + WDL CE
 
   * policy: log-softmax over the LEGAL slots only (masking); target = the MCTS
-    visit distribution. The gradient wastes no signal on impossible actions.
+    visit distribution.
   * value: cross-entropy on the WDL head. The target is derived from the
     outcome z: win (z>0), draw (z==0), loss (z<0), softened when z is
-    fractional (see below). Better calibrated on draws than an MSE on a scalar.
+    fractional (see below).
     The scalar `value` used by the MCTS stays DERIVED from the WDL in the model.
 
-TRAINING DYNAMICS. Two choices that are not the obvious ones, and why:
+TRAINING SCHEDULE:
 
-  * Learning-rate SCHEDULE -- ON by default. Linear warmup + cosine decay
-    within each call. The warmup avoids destabilizing the champion's weights in
-    the first steps; the cosine lets the network settle towards the end instead
-    of oscillating at a constant step size until the last batch. What tells the
-    two apart is the mean arena score of the candidates, not the training loss.
+  * Learning rate: linear warmup + cosine decay within each call (on by
+    default).
 
-  * Weight EMA -- OFF in the conductor (DAMA_EMA=0). The idea was to reduce the
-    variance of the final weights, since the promotion gate is noisy, but it
-    works against this regime: here every cycle is a SHORT fine-tuning that
-    moves away from the champion's weights in a definite direction. Averaging a
-    directional trajectory means lagging behind, so the candidate comes out
-    weaker than the champion and the arena rejects it. EMA helps when the
-    trajectory oscillates around a minimum, not when it advances -- which is
-    why the chess project uses it (long training in a single phase) and this
-    one does not. It stays available with DAMA_EMA=1, to re-evaluate it if the
-    regime changes. Note that the function's own default is use_ema=True:
-    callers that do not pass it (the benchmark, some tools and tests) train
-    with the EMA on.
-
-    If it is turned back on: the decay must NOT be set to 0.999. With a few
-    hundred steps per cycle, a 1000-step window would anchor the EMA to the
-    initial weights and the candidate would come out identical to the
-    champion. The default uses a window of a quarter of the actual steps.
+  * Weight EMA: off in the conductor (DAMA_EMA=0), on with DAMA_EMA=1. The
+    function's own default is use_ema=True, so callers that do not pass it
+    (the benchmark, some tools and tests) train with the EMA on. The EMA
+    window is a quarter of the actual steps.
 """
 from __future__ import annotations
 import math
@@ -50,8 +34,7 @@ NEG = -1e9  # for masking: excludes the illegal actions from the softmax
 def _lr_factor(step: int, total: int, warmup_frac: float, final_frac: float) -> float:
     """Learning-rate multiplier at step `step` out of `total`.
 
-    Linear warmup from 0, then cosine from 1 to `final_frac` (not to zero: the
-    last batches must still contribute something)."""
+    Linear warmup from 0, then cosine from 1 to `final_frac`."""
     warm = max(1, int(total * warmup_frac))
     if step < warm:
         return (step + 1) / warm
@@ -77,11 +60,9 @@ def train_on_samples(net, samples, epochs: int = 1, batch_size: int = 256,
 
     loader = DataLoader(TensorDataset(X, P, M, Z), batch_size=batch_size, shuffle=True)
     # Adam applies weight decay THROUGH the gradient, so its effective strength
-    # is rescaled by the adaptive denominator and is no longer uniform across
-    # parameters; AdamW applies it to the weights directly. With a non-zero
-    # weight_decay the two do NOT coincide. The default stays "adam" so as not
-    # to silently change the behavior of the runs already made: which of the
-    # two plays better is settled with tools/sweep_train.py.
+    # is rescaled by the adaptive denominator; AdamW applies it to the weights
+    # directly. With a non-zero weight_decay the two differ;
+    # tools/sweep_train.py compares them.
     if optimizer == "adamw":
         opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=weight_decay)
     elif optimizer == "adam":
@@ -116,17 +97,9 @@ def train_on_samples(net, samples, epochs: int = 1, batch_size: int = 256,
             masked = policy_logits.masked_fill(mb == 0, NEG)
             logp = F.log_softmax(masked, dim=1)
 
-            # INVARIANT: the target must have no mass where the mask says
-            # "illegal". If it does, that mass multiplies a logit pushed to
-            # -1e9 and the loss jumps to ~1e8: training blows up, and the
-            # symptom -- a huge loss -- sends one looking for the fault in the
-            # learning rate or in bad data, not in the mismatch between mask
-            # and target that caused it.
-            #
-            # Checked ONCE per call, on the first batch: it costs one sum over
-            # a batch and covers the case that matters, a sample producer that
-            # changes convention. Verified on both producers (Python self-play
-            # and the C++ dataset).
+            # INVARIANT: the target has no mass where the mask says "illegal";
+            # otherwise that mass multiplies a logit at -1e9 and the loss jumps
+            # to ~1e8. Checked once per call, on the first batch.
             if not _checked:
                 off_mask = float((pb * (mb == 0)).sum())
                 if off_mask > 1e-6:
@@ -140,20 +113,11 @@ def train_on_samples(net, samples, epochs: int = 1, batch_size: int = 256,
 
             policy_loss = -(pb * logp).sum(dim=1).mean()
 
-            # WDL cross-entropy with a SOFT target.
-            #
-            # Taking the class from the SIGN of z alone, cls = (z<=0) + (z<0),
-            # is correct as long as z is exactly -1, 0 or +1, but it hides any
-            # intermediate label -- and so it made the value discount a no-op:
-            # two networks trained with and without the discount came out
-            # bit-for-bit identical.
-            #
-            # Here z becomes the unique distribution over (win, draw, loss)
-            # with mean z that puts the rest on the draw:
+            # WDL cross-entropy with a SOFT target: z becomes the unique
+            # distribution over (win, draw, loss) with mean z that puts the
+            # rest on the draw:
             #     p_win = max(z,0)   p_loss = max(-z,0)   p_draw = 1-|z|
-            # With an integer z the target is one-hot again and the behavior is
-            # identical to the sign rule: the change is inert until the
-            # discount is turned on.
+            # With an integer z the target is one-hot.
             z = zb.squeeze(1)
             p_win = z.clamp(min=0.0)
             p_loss = (-z).clamp(min=0.0)

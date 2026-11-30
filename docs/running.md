@@ -154,9 +154,8 @@ DAMA_CYCLES=2 DAMA_GAMES=4 DAMA_SIMS=25 DAMA_CHANNELS=32 DAMA_BLOCKS=2 python co
 
 Do not start `conductor.py` by hand for a real run: use `./run.sh` on Linux and
 `.\run.ps1` on Windows (or `launch.cmd`). The conductor starts with any configuration,
-including a wrong one, and only writes it in the log; a run once went on the CPU with a
-GPU sitting idle, and nobody noticed until the process died. The launchers check first,
-and refuse to start if something is off:
+including a wrong one — the CPU with a GPU sitting idle, for example — and only writes
+it in the log. The launchers check first, and refuse to start if something is off:
 
 - PyTorch imports, and the requested device is **really usable** — a real allocation,
   not `is_available()`. On Windows, with no device requested, a usable GPU is chosen
@@ -384,14 +383,15 @@ DAMA_CPP_ENGINE=./engine_c/dama_engine DAMA_CPP_FAKE=1 DAMA_CYCLES=2 DAMA_GAMES=
 ## 9. Playing and measuring
 
 ```bash
-python play.py --weights results/learning_curve              # you play White
+python play.py --weights results/learning_curve              # the person plays White
 python play.py --weights results/learning_curve --side black --sims 100
 python play.py --weights results/learning_curve --vs-ab 4 --games 20
 ```
 
 During a game, type the number of the move in the list, or `h` for a hint, `u` to take
 back a move, `s N` to change the engine's simulations, `q` to quit. Dark squares are
-numbered 1 to 32. Moves are chosen by their row in the list because, with capture
+numbered 1 to 32 as the Italian federation numbers them (README, "Square numbers").
+Moves are chosen by their row in the list because, with capture
 priority, two different chains can start and end on the same squares.
 
 ```bash

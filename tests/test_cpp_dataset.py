@@ -4,9 +4,8 @@ Round-trip of the dataset produced by the C++ engine.
 Checks that the samples written by the C++ self-play (engine_c/dataset.hpp) can
 be read back by Python in the form training expects, and that they satisfy the
 same invariants as the samples produced by the Python self-play. The final
-check is the most significant one: training REALLY runs on those samples and
-the loss goes down -- that is, the data produced by the C++ side is usable as
-it is, without adapters.
+check runs training on those samples, without adapters, and the loss goes
+down.
 
 The test file is generated beforehand with:
     engine_c/selfplay_mt_test <n_games> <n_threads> <n_sims> <path>
@@ -46,10 +45,8 @@ def main(path):
           all(abs(float(s[1].sum()) - 1.0) < 1e-4 for s in samples))
     check("mask never empty",
           all(float(s[2].sum()) >= 1.0 for s in samples))
-    # Critical invariant: probability mass on a move declared illegal multiplies
-    # a logit pushed to -1e9 and makes the loss jump to ~1e8. The symptom would
-    # look like "training has diverged" instead of "the samples are
-    # inconsistent", which is why the value is printed.
+    # Invariant: probability mass on a move declared illegal multiplies a logit
+    # at -1e9 and makes the loss jump to ~1e8; the value is printed.
     off_mask = max(float(s[1][s[2] == 0].sum()) for s in samples)
     check(f"no probability on illegal actions (max {off_mask:.1e})",
           off_mask < 1e-6)
@@ -77,12 +74,7 @@ def main(path):
 
 def ensure_dataset(path: str) -> bool:
     """The test file is not in the repository (it is a regenerable binary): if
-    it is missing, this test produces it by itself.
-
-    BORN FROM A CLEAN CLONE. Where it was written the file was there from an
-    earlier build and the test passed; freshly cloned elsewhere it failed. A
-    test that passes only where it was written is not checking the code, it is
-    checking its own folder."""
+    it is missing, this test produces it by itself."""
     import shutil
     import subprocess
 

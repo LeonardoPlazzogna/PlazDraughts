@@ -3,15 +3,8 @@
 #
 #   ./run.sh
 #
-# It comes from a real mistake: the run was launched with `python conductor.py`
-# without environment variables, hence with the defaults -- the CPU device on a
-# machine with a graphics card, the C++ engine disabled, and dozens of Python
-# workers fighting over the processor. The conductor printed "device=cpu" and
-# nobody noticed until the process died.
-#
-# The lesson is not "remember the variables": it is that a wrong configuration
-# must FAIL AT ONCE AND LOUDLY, not degrade silently. Here every check that does
-# not pass stops the launch with the explicit reason.
+# Every check that does not pass stops the launch with the reason: the device,
+# the C++ engine, a dry run left on, a run to resume.
 #
 # To override a value, pass it in the environment:
 #   DAMA_CYCLES=200 ./run.sh
@@ -23,10 +16,9 @@ PY=$(command -v python3 || command -v python)
 
 # --- configuration (can be overridden from the environment) -------------------
 export DAMA_DEVICE="${DAMA_DEVICE:-cuda}"
-# NB: `-` and not `:-`. With `:-` an EMPTY value passed on purpose
-# (DAMA_CPP_ENGINE= ./run.sh, the documented way to disable the engine) would be
-# replaced by the default, that is, the option would not work. With `-` the
-# default applies only if the variable is not defined at all.
+# `-` and not `:-`: an EMPTY value passed on purpose (DAMA_CPP_ENGINE= ./run.sh,
+# which disables the engine) stays empty; the default applies only if the
+# variable is not defined at all.
 export DAMA_CPP_ENGINE="${DAMA_CPP_ENGINE-$PWD/engine_c/build/dama_engine}"
 export DAMA_CPP_THREADS="${DAMA_CPP_THREADS:-$(nproc 2>/dev/null || echo 8)}"
 export DAMA_WEIGHTS_DIR="${DAMA_WEIGHTS_DIR:-weights}"
@@ -38,10 +30,8 @@ ok()   { echo "  ok  $*"; }
 
 echo "=== checks before the launch ==="
 
-# 1. CUDA -- it is not enough that nvidia-smi answers. nvidia-smi talks to the
-#    driver, while PyTorch needs the CUDA runtime: a pod has already been seen
-#    with a perfectly working nvidia-smi and cuInit failing. The only check that
-#    counts is whether torch can really allocate on the GPU.
+# 1. CUDA -- nvidia-smi talks to the driver, while PyTorch needs the CUDA
+#    runtime: the check is whether torch can really allocate on the GPU.
 if [ "$DAMA_DEVICE" != "cpu" ]; then
     gpu=$("$PY" - <<'PY' 2>&1
 import torch
@@ -64,9 +54,8 @@ PY
     esac
 fi
 
-# 2. C++ engine -- it is what makes the run feasible. Without it the run starts
-#    anyway but takes an order of magnitude longer: that must be a decision,
-#    not something suffered.
+# 2. C++ engine -- without it the run takes an order of magnitude longer, so
+#    it runs only on request.
 if [ -n "$DAMA_CPP_ENGINE" ]; then
     [ -x "$DAMA_CPP_ENGINE" ] || fail "C++ engine not found or not executable:
       $DAMA_CPP_ENGINE
@@ -74,15 +63,10 @@ if [ -n "$DAMA_CPP_ENGINE" ]; then
       Or launch without it:   DAMA_CPP_ENGINE= ./run.sh"
     ok "C++ engine: $DAMA_CPP_ENGINE ($DAMA_CPP_THREADS threads)"
 
-    # Can it load a network? Without LibTorch the engine exists and starts, but
-    # breaks at every cycle and falls back to the Python path: the run goes all
-    # the same, an order of magnitude slower, without anything shouting it.
-    #
-    # The ENGINE IS ASKED instead of looking at `ldd`. The ldd check that was
-    # here before did not tell "built without LibTorch" from "nonexistent
-    # binary": in both cases the count is zero, and on a new pod it led astray
-    # for two rounds. Loading a file that does not exist is attempted: the error
-    # that comes back says which of the two cases it is.
+    # Can it load a network? Without LibTorch the engine starts but fails at
+    # every cycle, and the conductor falls back to the Python path. The ENGINE IS
+    # ASKED: loading a file that does not exist is attempted, and the error that
+    # comes back says whether the LibTorch backend is compiled in.
     probe=$("$DAMA_CPP_ENGINE" --mode selfplay --n-games 1 --n-threads 1 \
             --n-sims 2 --weights /nonexistent_.pt 2>&1 | head -5)
     case "$probe" in
@@ -99,16 +83,10 @@ if [ -n "$DAMA_CPP_ENGINE" ]; then
             ok "can load a network (LibTorch present)" ;;
     esac
 
-    # Is the binary UP TO DATE with respect to the Python code calling it?
-    #
-    # It is the most insidious defect of the series, because it does not show.
-    # The conductor always passes --temp-plies to the arena; an engine built
-    # before the option existed exits with "unknown option", the conductor
-    # catches the error and FALLS BACK TO THE PYTHON PATH. The run starts, goes,
-    # and runs an order of magnitude slower -- with the old arena on top, which
-    # replayed the same games every time and promoted anything. All the checks
-    # above would pass: the binary exists, is executable and can load a network.
-    # It is just old.
+    # Is the binary UP TO DATE with respect to the Python code calling it? The
+    # conductor always passes --temp-plies to the arena; an engine without the
+    # option exits with "unknown option" and the conductor falls back to the
+    # Python path.
     help=$("$DAMA_CPP_ENGINE" --help 2>&1)
     for option in --temp-plies --c-puct-b --n-sims-b; do
         case "$help" in
@@ -124,14 +102,13 @@ else
     echo "  i   C++ engine disabled: self-play through the Python path (much slower)"
 fi
 
-# 3. Dry run left on by mistake: it produces samples WITHOUT playing value. A
-#    whole run like that is GPU time thrown away, and the defect does not show in
-#    the metrics -- the loss goes down anyway.
+# 3. Dry run left on: it produces samples WITHOUT playing value, and the loss
+#    goes down anyway.
 [ "${DAMA_CPP_FAKE:-0}" = "0" ] || fail "DAMA_CPP_FAKE is on: the engine would run WITHOUT a network and the samples
       would have no playing value. It is fine only to test the plumbing.
       Turn it off:   unset DAMA_CPP_FAKE"
 
-# 4. Previous state: if present, the run RESUMES. It must be said before, not after.
+# 4. Previous state: if present, the run RESUMES, and it is said before.
 st="$DAMA_WEIGHTS_DIR/train_state.pkl"
 if [ -f "$st" ]; then
     c=$("$PY" -c "import pickle,sys;print(pickle.load(open(sys.argv[1],'rb'))['cycle'])" "$st" 2>/dev/null || echo "?")
@@ -147,13 +124,10 @@ echo "    follow with:  ./watch.sh -f     or   tail -f $LOG"
 echo "    search calibration (with the run stopped):  python calibrate.py"
 echo
 
-# -u turns off Python's buffering: without it, the log arrives in chunks and
-# `tail -f` looks stuck for minutes.
+# -u turns off Python's buffering, so `tail -f` follows the log line by line.
 #
 # No `exec`, and PIPESTATUS[0] is propagated: in a pipeline the exit status is
-# the one of the LAST command, that is tee, which practically always succeeds. A
-# crash of the conductor would then come out as "exit 0" -- and whoever checks
-# the outcome (or a supervisor that restarts on error) would see nothing.
+# the one of the LAST command, tee.
 "$PY" -u conductor.py 2>&1 | tee -a "$LOG"
 rc=${PIPESTATUS[0]}
 [ "$rc" -eq 0 ] || echo "[run.sh] the conductor exited with status $rc (see $LOG)"

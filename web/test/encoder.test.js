@@ -1,12 +1,7 @@
 /**
  * The browser encoder against the checksums the C++ engine is held to.
  *
- * The network is the same file in both places, so the only way the browser can
- * feed it something different is the encoding: a plane in the wrong order, a
- * missing rotation for Black, a counter normalized differently. None of that
- * crashes -- it just makes the engine play worse, quietly.
- *
- * The oracle is engine_c/encoder_parity.cpp: the same cases, the same checksum
+ * The reference is engine_c/encoder_parity.cpp: the same cases, the same checksum
  * (sum and index-weighted sum of the 448 values), the same expected numbers,
  * generated once with dama/encoder.py.
  *
@@ -50,10 +45,10 @@ test("encoder checksums match the Python reference", () => {
 });
 
 test("encoder checksums along a deterministic playout", () => {
-  // The move is chosen by value -- lowest frm, then lowest to -- so that every
-  // implementation walks the same game even if its generator returns the moves
-  // in another order. Checking only hand-built positions would leave the chain
-  // generate -> apply -> encode untested on positions the game really reaches.
+  // The move is chosen by value (lowest frm, then lowest to), so every
+  // implementation walks the same game whatever order its generator returns the
+  // moves in; the chain generate -> apply -> encode is checked on positions a
+  // game reaches.
   const expected = new Map([
     [5, [55.799999, 11659.400391]],
     [10, [53.799999, 11616.400391]],
@@ -98,7 +93,7 @@ test("policy indices stay inside the compact action space and map back", () => {
 
 test("priors cover the legal moves and sum to one", () => {
   // Collisions included: two chains sharing a first jump share a logit, and the
-  // probability must be split between them, not counted twice.
+  // probability is split between them.
   const board = new Int8Array(N_SQUARES);
   board[sq(5, 4)] = W_KING;
   board[sq(4, 3)] = B_MAN; board[sq(2, 3)] = B_MAN;

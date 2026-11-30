@@ -9,10 +9,8 @@
 *.ps1 text eol=crlf
 *.cmd text eol=crlf
 
-# JSON stays LF on every checkout. The search fixture of web/test/ is written
-# by a script with LF endings and compared against the committed file: with
-# CRLF on a Windows checkout, regenerating it would show the file as modified
-# when nothing had changed.
+# JSON stays LF on every checkout, as the scripts that write the fixtures of
+# web/test/ write it.
 *.json text eol=lf
 
 # Binaries: never normalized.
@@ -21,6 +19,5 @@
 *.onnx binary
 *.wasm binary
 
-# Third-party copies are left exactly as they were downloaded: normalizing
-# their line endings would change the bytes against upstream for no reason.
+# Third-party copies are left byte for byte as they were downloaded.
 web/vendor/ort* -text

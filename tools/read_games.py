@@ -1,10 +1,8 @@
 r"""
 Reads back a game file written by kingsrow.py, sorting the games by length.
 
-The longest games are the most telling. Losing in fifty plies means collapsing
-in the opening; losing in a hundred and twenty means holding and giving way
-later, and those are two different weaknesses calling for different remedies.
-The score does not tell the two apart, the length does.
+The length tells apart a loss in the opening from one after a long
+resistance.
 
     python tools/read_games.py results/games/kingsrow_run_a.txt            list
     python tools/read_games.py results/games/kingsrow_run_a.txt --show 3   the 3 longest

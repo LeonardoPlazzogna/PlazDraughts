@@ -98,10 +98,9 @@ int main(int argc, char** argv) {
         else { printf("unknown option: %s\n", a.c_str()); usage(); return 2; }
     }
 
-    // The device must be validated HERE: the LibTorch backend does
-    // (device == "cuda" ? kCUDA : kCPU), so any typo -- "Cuda", "gpu",
-    // "cuda:0" -- would silently become CPU, and one would notice that the GPU
-    // is not in use only from the slowness.
+    // The device is validated HERE: the LibTorch backend does
+    // (device == "cuda" ? kCUDA : kCPU), so any other spelling would become
+    // CPU.
     if (device != "cpu" && device != "cuda") {
         printf("unknown device: '%s' (allowed values: cpu, cuda)\n",
                device.c_str());
@@ -178,13 +177,8 @@ int main(int argc, char** argv) {
         printf("  A: %d wins  %d draws  %d losses\n",
                ar.wins, ar.draws, ar.losses);
         printf("  distinct games     : %d of %d\n", ar.distinct, n_games);
-        // The arena batches must be reported like the self-play ones, and here
-        // they matter more: the arena uses TWO separate hubs -- the networks
-        // differ and cannot share a batch -- so each hub sees about half of the
-        // requests and the batches reaching the card are about half as large.
-        // It is the most expensive phase of the cycle and was the only one
-        // without this diagnostic: without it, on a GPU machine there is no way
-        // to notice that batching is poor.
+        // The arena batches, reported like the self-play ones: the arena uses
+        // TWO separate hubs, so each hub sees about half of the requests.
         printf("  hub A batches      : %lld (mean %.1f positions)\n",
                hub_a.batches(), hub_a.avg_batch());
         printf("  hub B batches      : %lld (mean %.1f positions)\n",
@@ -197,14 +191,10 @@ int main(int argc, char** argv) {
         printf("  plies              : %lld (mean %.1f per game)\n",
                ar.plies, ar.plies_mean);
         // In the same format as self-play, so the Python side reads it with the
-        // same code. It serves to compare two search configurations: leaf
-        // batching changes the games a little, and without the length the time
-        // per game would mix the machine's speed with how much work there was.
+        // same code.
         printf("STATS games=%d plies_mean=%.3f\n", n_games, ar.plies_mean);
         // Fixed-format line: the one the Python conductor parses. Besides the
-        // score it carries the COUNTS, which the Python SPRT needs: with many
-        // draws the real variance is much lower than the binomial one, and
-        // estimating it from the counts shortens the matches.
+        // score it carries the COUNTS, for the Python SPRT.
         printf("ARENA_SCORE %.6f wins=%d draws=%d losses=%d distinct=%d\n",
                ar.score_a, ar.wins, ar.draws, ar.losses, ar.distinct);
         return 0;

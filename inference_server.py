@@ -1,19 +1,10 @@
 """
-Central inference server: unlocks parallel self-play on GPU.
+Central inference server for parallel self-play on GPU.
 
-PROBLEM. The worker pool (parallel.py) gives each process its own copy of the
-network. That is fine on CPU, not on GPU: N processes that each open a CUDA
-context waste VRAM and fight over the card, and every worker sends tiny batches
-(8 positions) that leave a 4090 nearly idle. This is why `conductor.py` used to
-turn parallelism off entirely on GPU -- with the result that the GPU worked for
-a single process.
-
-SOLUTION (the same architecture as the chess project). ONE process owns the GPU
-and the network; N workers stay CPU processes that do move generation, MCTS and
-encoding, and send it evaluation requests. The server merges the requests of
-ALL the workers into one large batch and runs a single forward pass. So the
-Python work (the real bottleneck) scales over the cores, and the GPU gets
-batches large enough to be used for real.
+ONE process owns the GPU and the network; N workers stay CPU processes that do
+move generation, MCTS and encoding, and send it evaluation requests. The server
+merges the requests of ALL the workers into one batch and runs a single
+forward pass.
 
     worker_1 ... worker_N   --(request queue)-->  SERVER (owns the GPU)
          ^                                              |
@@ -25,9 +16,7 @@ priors with the even split of colliding indices) stays in the workers, shared
 with the local evaluator through `evaluators.priors_from_logits`. The GPU path
 and the CPU path therefore give the same priors by construction.
 
-NOTE: this path was validated with the server on device "cpu", with no CUDA
-available (the logic is identical, only where the forward pass runs changes).
-Its performance on a 4090 was not measured.
+The tests run the server on device "cpu" (tests/test_inference_server.py).
 """
 from __future__ import annotations
 import multiprocessing as mp
@@ -68,8 +57,7 @@ def _server_loop(req_q, resp_qs, net_kwargs, device, max_batch, poll_timeout):
             break
 
         batch = [first]
-        # Coalescing: drain the queue up to max_batch. The more workers there
-        # are, the larger the batch the GPU gets in one go.
+        # Coalescing: drain the queue up to max_batch.
         while len(batch) < max_batch:
             try:
                 nxt = req_q.get(timeout=poll_timeout) if poll_timeout > 0 else req_q.get_nowait()
@@ -113,10 +101,8 @@ class RemoteEvaluator:
     local evaluator uses.
     """
 
-    # If the server dies, a get() without a timeout would leave the worker
-    # hanging forever and the run would stall silently. With the timeout the
-    # fault becomes an exception: the game is discarded by the workers'
-    # try/except and the run goes on instead of freezing.
+    # With a timeout, a dead server becomes an exception: the game is
+    # discarded by the workers' try/except and the run goes on.
     RESPONSE_TIMEOUT = 300.0
 
     def __init__(self, path, req_q, resp_q, widx):

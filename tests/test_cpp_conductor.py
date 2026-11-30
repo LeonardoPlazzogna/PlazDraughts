@@ -5,12 +5,11 @@ It covers what can be checked WITHOUT LibTorch:
   1. the bridge runs the engine, reads its dataset back and returns samples in
      the form training expects (with the fake backend, net=None);
   2. those samples are usable by the real Python training;
-  3. the bridge raises CppEngineError when the engine fails, which is what lets
-     the conductor fall back on the Python self-play instead of stopping the run.
+  3. the bridge raises CppEngineError when the engine fails, so that the
+     conductor can fall back on the Python self-play.
 
-It does NOT cover (it needs LibTorch + a GPU, see engine_c/README.md) the path in
-which the engine really loads a network. There only the backend behind the hub
-changes, not the code exercised here.
+The path in which the engine loads a network needs LibTorch and a GPU (see
+engine_c/README.md); there only the backend behind the hub changes.
 """
 from __future__ import annotations
 import os
@@ -33,15 +32,9 @@ _NAME = "dama_engine.exe" if os.name == "nt" else "dama_engine"
 def _find_engine():
     """The engine to test, looked for where the project really puts it.
 
-    Looking only in engine_c/ is not enough: the LibTorch build of build.ps1
-    puts it in engine_c/build/. Where both paths exist, the test can end up
-    testing the OTHER binary -- and if that one is a leftover built with g++, on
-    Windows it dies with 0xC0000135 (missing DLL) without printing anything,
-    while the real engine next to it works: a red test beside phases that ran
-    green on a different executable.
-
-    The order is the order of intent: if someone named an engine it is tested,
-    otherwise the built one, otherwise it falls back.
+    The LibTorch build of build.ps1 puts it in engine_c/build/. The order: an
+    engine named in the environment, otherwise the built one, otherwise a build
+    made here.
     """
     chosen = os.environ.get("DAMA_CPP_ENGINE", "")
     if chosen and os.path.exists(chosen):
@@ -50,8 +43,8 @@ def _find_engine():
               os.path.join(ROOT, "engine_c", _NAME)):
         if os.path.exists(c):
             return c
-    # Neither exists: it is built as a fallback, into engine_c/build/ because
-    # that is where the rest of the project looks for it.
+    # Neither exists: it is built into engine_c/build/, where the rest of the
+    # project looks for it.
     return os.path.join(ROOT, "engine_c", "build", _NAME)
 
 
@@ -156,9 +149,8 @@ def test_arena_bridge():
     # assignment were wrong it would collapse to 0 or 1.
     check(abs(score - 0.5) <= 0.3, "score ~0.5 with identical backends")
 
-    # Different seeds must be able to give different results: it is the proof
-    # that the arena games are NOT all the same game (the defect found in the
-    # Python arena, where the seed had no effect).
+    # Different seeds must be able to give different results: the arena games
+    # are NOT all the same game.
     with tempfile.TemporaryDirectory() as td:
         scores = [cpp_engine.arena(ENGINE, None, None, n_games=4, n_sims=30,
                                    n_threads=2, device="cpu", seed=s,

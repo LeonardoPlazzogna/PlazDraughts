@@ -13,12 +13,7 @@ the run would take:
   5. resume after an interruption
   6. state of the LibTorch backend
 
-It ends with a single line to send back to whoever asked for the measurement.
-
-Phase 4 delegates to benchmark.py instead of measuring on its own: the previous
-version ran two whole conductor cycles -- an hour -- and measured the
-interpreted path even when the compiled engine was available, that is, the
-wrong configuration.
+It ends with a single summary line. Phase 4 delegates to benchmark.py.
 
 USAGE:
   .\preflight.ps1
@@ -30,33 +25,24 @@ USAGE:
 param(
     [int]$BenchGames = $(if ($env:BENCH_GAMES) { [int]$env:BENCH_GAMES } else { 8 }),
     [int]$BenchSims = $(if ($env:BENCH_SIMS) { [int]$env:BENCH_SIMS } else { 400 }),
-    # MUST match the real value of the arena games (30): the arena costs as much
-    # as self-play, so measuring it with fewer games removes most of that phase
-    # from the fixed cost of EVERY cycle and the estimate comes out far too low.
+    # The arena games of the run (30).
     [int]$BenchArenaGames = $(if ($env:BENCH_ARENA_GAMES) { [int]$env:BENCH_ARENA_GAMES } else { 30 }),
     # Reduced pool by default: with the default number of workers (cpu_count-1)
     # and a full-size network, training can crash natively on Windows -- see
-    # "The known crash on Windows" in docs/running.md. 4 is the value verified
-    # as stable. Raise it if your machine handles the default.
+    # "The known crash on Windows" in docs/running.md.
     [int]$BenchWorkers = $(if ($env:BENCH_WORKERS) { [int]$env:BENCH_WORKERS } else { 4 }),
-    # Trained champion: it makes the estimate much more precise, because the
-    # length of the games is MEASURED instead of assumed.
+    # Trained champion: the length of the games is MEASURED instead of assumed.
     [string]$Weights = $env:DAMA_WEIGHTS_FILE,
-    # Arena tuning: NOT on by default, because it tries one combination after
-    # another and takes a good ten minutes, while the rest of the preflight is a
-    # sanity check. It is done once only on the machine that will run, before
-    # launching the real run: the arena is two thirds of the cycle, so that is
-    # where a tuning pays for itself.
+    # Arena tuning: off by default (it tries one combination after another, for
+    # about ten minutes); once, on the machine of the run.
     [switch]$TuneArena
 )
 
 $root = $PSScriptRoot
 $ts = Get-Date -Format "yyyyMMdd_HHmmss"
 $report = Join-Path $root "preflight_report_$ts.txt"
-# Every write to the report declares UTF8. Out-File without -Encoding writes
-# UTF-16 in Windows PowerShell 5.1, and the build, test and benchmark sections
-# appended that way came out unreadable in the middle of a UTF-8 file -- the
-# very report meant for whoever reads the results from elsewhere.
+# Every write to the report declares UTF8: Out-File without -Encoding writes
+# UTF-16 in Windows PowerShell 5.1.
 "" | Out-File -FilePath $report -Encoding UTF8
 
 $script:pass = 0
@@ -71,10 +57,7 @@ Log "root=$root"
 
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) { Log "ERROR: python is not on the PATH."; exit 1 }
 
-# A C++20 compiler is needed, not a particular one. This line used to demand
-# g++ and exit: on a Windows machine with Visual Studio -- that is, the very one
-# that will do the run -- the preflight died on its first line without having
-# tried anything, saying that a compiler is missing that is not needed there.
+# A C++20 compiler is needed: g++ or Visual Studio.
 $hasGpp = [bool](Get-Command g++ -ErrorAction SilentlyContinue)
 $hasCl  = [bool](Get-Command cl -ErrorAction SilentlyContinue)
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -91,7 +74,7 @@ if (-not $hasGpp -and -not $hasCl) {
 }
 # build.ps1 chooses by itself: with LIBTORCH set it takes MSVC and the real
 # backend, otherwise it falls back to g++ and the fake backend. If there is only
-# MSVC but LIBTORCH is not set, that fallback does not exist and it must be said
+# MSVC but LIBTORCH is not set, that fallback does not exist and it is said
 # now.
 if (-not $libtorch -and -not $hasGpp) {
     Log "ERROR: MSVC is there but LIBTORCH is not set, and without g++ there is no"
@@ -165,9 +148,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $engc "perft.exe"), 
 # 2. PYTHON TESTS
 # ============================================================
 Hr "2. PYTHON TESTS (rules, AlphaZero end-to-end, inference server)"
-# The tests are DISCOVERED, not listed. Listed by hand they were eight out of
-# the ten on disk: whoever adds one does not see it run, and the gate that
-# declares "all green" does not check everything. Found by counting the files.
+# The tests are DISCOVERED, not listed.
 $test = @(Get-ChildItem (Join-Path $root "tests") -Filter "test_*.py" |
           Sort-Object Name | ForEach-Object { $_.FullName })
 Log "  ($($test.Count) test files found)"
@@ -187,14 +168,9 @@ foreach ($t in $test) {
 # 3. CORES REALLY AVAILABLE
 # ============================================================
 Hr "3. CORES REALLY AVAILABLE"
-# It is not a detail: on a shared machine the declared cores and the usable ones
-# do not coincide, and the engine threads must be sized on the latter. It goes
-# through benchmark.py and not through usable_cores.py directly: the measurement
-# saturates the machine with dozens of processes and may not finish -- a pool
-# was observed hanging for more than twenty hours. benchmark.py runs it with a
-# deadline and, if the deadline passes, closes the WHOLE process tree. Calling
-# usable_cores.py from here bypassed that protection, and a stuck preflight
-# prints nothing: whoever launches it remotely only sees a frozen command.
+# On a shared machine the usable cores can be fewer than the declared ones.
+# Through benchmark.py: it runs usable_cores.py with a deadline and, if the
+# deadline passes, closes the WHOLE process tree.
 $coresOut = & python (Join-Path $root "benchmark.py") --cores-only --repeats 3 2>&1 | Out-String
 $coresOut | Out-File -Append $report -Encoding UTF8
 Log $coresOut.TrimEnd()
@@ -207,12 +183,8 @@ else { Ko "core measurement did not succeed" }
 # 4. BENCHMARK: how long the complete run would take
 # ============================================================
 Hr "4. BENCHMARK (estimated duration of the complete run)"
-# It delegates to benchmark.py instead of redoing a measurement of its own here:
-# a second implementation drifts from the first, and the one that lived here ran
-# whole conductor cycles and measured the interpreted path even when the compiled
-# engine was available, that is, the wrong configuration.
-# The arena is measured with ITS games, not with the self-play ones:
-# $BenchArenaGames carries the real value and must reach benchmark.py.
+# It delegates to benchmark.py. The arena is measured with ITS games
+# ($BenchArenaGames), not with the self-play ones.
 $benchArgs = @("--games", "$BenchGames", "--arena", "$BenchArenaGames",
                "--sims", "$BenchSims", "--no-cores")
 if ($env:DAMA_CPP_ENGINE -and (Test-Path $env:DAMA_CPP_ENGINE)) {
@@ -234,9 +206,8 @@ $summary = ($benchOut -split "`n" | Where-Object { $_ -match "100 cycles =" } | 
 # ============================================================
 # 4b. ARENA TUNING (on request only)
 # ============================================================
-# Why it is separate from the benchmark of point 4: that one MEASURES the
-# current configuration, this one LOOKS FOR a better one by trying several.
-# They are two different questions and they cost differently.
+# Point 4 MEASURES the current configuration; this one LOOKS FOR a better
+# one by trying several.
 $tuningDone = $false
 if ($TuneArena) {
     Hr "4b. ARENA TUNING (most expensive phase of the cycle)"
@@ -248,10 +219,8 @@ if ($TuneArena) {
         $tBase = if ($threads -gt 0) { $threads } else { [Environment]::ProcessorCount }
         $tList = @("$tBase")
         if ($tBase * 2 -le 128) { $tList += "$($tBase * 2)" }
-        # The simulations stay the REAL ones of the run: changing them changes
-        # the ratio between search work and network work, that is, precisely the
-        # balance to tune. The number of combinations is shortened, not the
-        # fidelity of each one.
+        # The simulations stay the ones of the run; the number of combinations
+        # is shortened.
         $tuneArgs = @("--engine", $env:DAMA_CPP_ENGINE, "--sweep-arena",
                       "--arena-threads") + $tList + @(
                       "--arena-leaves", "8", "16", "32", "64",
@@ -282,9 +251,7 @@ $resumeEnv = [ordered]@{
     DAMA_CHANNELS = "8"; DAMA_BLOCKS = "1"; DAMA_WORKERS = "1"; DAMA_STRENGTH_EVERY = "0"
 }
 # The script runs inside the caller's session, so these values are put back
-# afterwards. Left in place, a .\run.ps1 launched right after from the same
-# window would inherit an 8-channel network, four cycles and a weights folder
-# that no longer exists.
+# afterwards, for a .\run.ps1 launched right after from the same window.
 $savedEnv = @{}
 foreach ($k in $resumeEnv.Keys) {
     $savedEnv[$k] = [Environment]::GetEnvironmentVariable($k)
@@ -312,13 +279,8 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $resumeDir
 # 6. LibTorch backend of the C++ engine - a note, not a test
 # ============================================================
 Hr "6. LibTorch backend of the C++ engine"
-# The ENGINE IS ASKED, nothing is declared. These lines used to be fixed text
-# describing one particular machine: they said "there is no LibTorch, CMake or
-# CUDA here" even where all three were present. Where they are present that text
-# claims the production engine is fake when it is not, and whoever reads the
-# report remotely has no way to notice.
-# build.ps1 puts the engine under build\ with MSVC and CMake, next to the sources
-# with g++: looking only in build\ declared a successful g++ build missing.
+# The ENGINE IS ASKED. build.ps1 puts the engine under build\ with MSVC and
+# CMake, next to the sources with g++: both places are looked at.
 $engExe = @((Join-Path $root "engine_c\build\dama_engine.exe"),
             (Join-Path $root "engine_c\dama_engine.exe")) |
           Where-Object { Test-Path $_ } | Select-Object -First 1

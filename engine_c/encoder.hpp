@@ -32,7 +32,8 @@ inline float& plane_at(Planes& p, int plane, int r, int c) {
 }
 
 // Position -> [7,8,8] tensor canonicalized to the point of view of the side to
-// move. Planes: 0 our men, 1 our kings, 2 their men, 3 their kings, 4 dark-square
+// move. Planes: 0 its men, 1 its kings, 2 the opponent's men, 3 the opponent's
+// kings, 4 dark-square
 // mask, 5 capture available (broadcast), 6 normalized no-progress counter
 // (broadcast). Same semantics as dama/encoder.py:encode().
 inline Planes encode(const Board& board, int turn, int no_progress,
@@ -45,7 +46,7 @@ inline Planes encode(const Board& board, int turn, int no_progress,
         if (p == EMPTY) continue;
         int cs = canon_sq(s, flip);
         int r = cs / 8, c = cs % 8;
-        int rel = color_of(p) * turn;   // +1 = ours, -1 = opponent's
+        int rel = color_of(p) * turn;   // +1 = the side to move's, -1 = the opponent's
         bool king = is_king(p);
         if (rel == 1) plane_at(planes, king ? 1 : 0, r, c) = 1.0f;
         else          plane_at(planes, king ? 3 : 2, r, c) = 1.0f;
@@ -76,8 +77,8 @@ inline Planes encode(const Board& board, int turn, int no_progress,
 }
 
 // Compact action index (canonical frame): square*8 + direction*2 + mode, from
-// the FIRST step of the move (`first_land`, added to Move in dama.hpp for this
-// purpose). Same formula as dama/encoder.py:move_policy_index().
+// the FIRST step of the move (`first_land` in dama.hpp's Move). Same formula as
+// dama/encoder.py:move_policy_index().
 inline int move_policy_index(const Move& move, bool flip) {
     int cf = canon_sq(move.frm, flip);
     int c1 = canon_sq(move.first_land, flip);

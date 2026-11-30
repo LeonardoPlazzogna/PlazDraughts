@@ -1,10 +1,7 @@
 /**
  * Italian draughts: board representation and constants.
  *
- * Port of dama/board.py, kept deliberately literal: same names, same encoding,
- * same square numbering. The browser has to play the game the Python engine
- * plays, and the cheapest way to keep a port honest is to make it and its
- * original easy to read side by side.
+ * Port of dama/board.py, with the same names, encoding and square indices.
  *
  * 8x8 board, squares 0..63 (sq = row*8 + col), row 0 at the TOP. Only the dark
  * squares, where (row + col) is odd, are played on.
@@ -72,9 +69,7 @@ const GLYPH = { 0: ".", 1: "w", 2: "W", [-1]: "b", [-2]: "B" };
 /**
  * Text rendering (upper case = kings), row 0 at the top.
  *
- * Nothing in the page draws with it -- the board is SVG. It exists so that a
- * position can be printed while poking at the engine from a browser console,
- * which is where a port gets debugged.
+ * For the browser console: the page draws its board as SVG.
  */
 export function render(board) {
   const lines = [];

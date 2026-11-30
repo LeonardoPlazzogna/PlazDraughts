@@ -7,11 +7,8 @@ end.
   .\watch.ps1 -Follow      refreshes every 60 s
   $env:DAMA_WEIGHTS_DIR='w_A'; $env:DAMA_CYCLES=100; .\watch.ps1
 
-Dependencies: none beyond PowerShell. The bash version relies on awk and on
-python to read the dates; here that is not needed, and it is better this way:
-the columns are read by NAME instead of by position, so adding a column in the
-middle of the CSV does not silently shift all the others -- which is how a
-dashboard starts lying without anyone noticing.
+Dependencies: none beyond PowerShell. The columns are read by NAME instead of
+by position.
 #>
 [CmdletBinding()]
 param(
@@ -23,17 +20,13 @@ Set-Location -Path $PSScriptRoot
 $Dir = if ($env:DAMA_WEIGHTS_DIR) { $env:DAMA_WEIGHTS_DIR } else { 'weights' }
 $Tot = if ($env:DAMA_CYCLES)      { [int]$env:DAMA_CYCLES }  else { 100 }
 # The same default as run.ps1, which writes the log INSIDE the weights folder.
-# With 'run.log' in the project folder the dashboard looked for a file nobody
-# writes, and always reported "no anomalies".
 $Log = if ($env:DAMA_LOG)         { $env:DAMA_LOG }          else { Join-Path $Dir 'run.log' }
 $Window = if ($env:DAMA_PACE_WINDOW) { [int]$env:DAMA_PACE_WINDOW } else { 20 }
 $Every = if ($env:DAMA_WATCH_EVERY) { [int]$env:DAMA_WATCH_EVERY } else { 60 }
 $Csv = Join-Path $Dir 'metrics.csv'
 
-# The conductor writes the dates in UTC, but the oldest rows might not carry the
-# time zone. AssumeUniversal+AdjustToUniversal treats them all the same way:
-# without it, a row with a time zone and one without would be read against
-# different references and the difference between the two would be off by hours.
+# The conductor writes the dates in UTC; AssumeUniversal+AdjustToUniversal
+# reads a row with a time zone and one without against the same reference.
 function Read-Date($s) {
     $style = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor `
              [System.Globalization.DateTimeStyles]::AdjustToUniversal
@@ -112,27 +105,12 @@ function Show {
     Write-Host ""
     Write-Host "--- progress ---"
     # The pace is measured from the TIMES of the rows, not from the duration
-    # column. Two reasons, and the second is the one that matters:
+    # column: the times also include what ends up in no measured phase (saving
+    # the resume buffer, I/O waits, a GPU shared with something else).
     #
-    #   1. the duration_s column long excluded the evaluation phase, so the
-    #      estimates came out short. It is correct now, but the CSVs already
-    #      written stay wrong;
-    #   2. the times ALSO include the time that ends up in no measured phase --
-    #      saving the resume buffer, I/O waits, the GPU shared with something
-    #      else. It is the time that really passes, which is exactly what is
-    #      needed to say when it ends.
-    #
-    # Mean over the last 20 intervals, and the window is not arbitrary: the
-    # strength measurements fire every DAMA_STRENGTH_EVERY cycles (20 by default)
-    # and cost several times a normal cycle. A window of 10 contains that cycle
-    # only half of the time, so the estimate would swing between one reading and
-    # the next with nothing changed. A window equal to the period always contains
-    # exactly one.
-    #
-    # Nor is the mean from the start of the run good, which has the opposite
-    # defect: the cycle gets longer as the network improves, because the games
-    # get longer, and a global mean systematically underestimates the future.
-    # Both are printed: if they diverge a lot, the run is slowing down.
+    # Mean over the last 20 intervals, the period of the strength measurements
+    # (DAMA_STRENGTH_EVERY), so the window always contains exactly one; the mean
+    # from the start of the run is printed too.
     $last = [int]$rows[-1].cycle
     $t = @()
     foreach ($r in $rows) {
@@ -187,10 +165,8 @@ function Show {
 
 if ($Follow) {
     while ($true) {
-        # Clear-Host breaks when there is no real console -- output redirected to
-        # a file, or running inside another tool. Clearing the screen is a nicety,
-        # not the job of this script: if it cannot be done, carry on instead of
-        # dying at the first round.
+        # Clear-Host breaks when there is no real console (output redirected, or
+        # inside another tool): then the screen is not cleared.
         try { Clear-Host } catch { Write-Host "" }
         Show
         Start-Sleep -Seconds $Every

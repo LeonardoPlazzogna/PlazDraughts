@@ -1,23 +1,14 @@
 """Absolute strength of ALL the saved generations, without training anything.
 
-The ordinary strength test runs every twenty cycles, so very few points remain
-from a long run. But the champion is frozen every ten cycles for the generation
-ladder, and those files stay on disk: they can be replayed at any time, after
-the run, without touching training.
+The champion is frozen every ten cycles for the generation ladder, and those
+files stay on disk: they can be replayed at any time, after the run.
 
     python tools/anchors.py weights
     python tools/anchors.py weights --games 20 --depth 6
 
 All generations use THE SAME seed, so the comparison between them is PAIRED:
-same starting positions, same opponent, only the network changes. That is why
-twenty games are enough to see differences that would otherwise need a much
-larger sample -- the same principle that corrected more than one conclusion in
-this project (see docs/results.md, section 5.6).
-
-Born to answer a precise question: a generation the arena had promoted turned
-out to be much weaker than the one from ten cycles earlier. With three
-measurement points it could not be said whether that was an isolated case or
-the rule.
+same starting positions, same opponent, only the network changes (see
+docs/results.md, section 5.6).
 """
 from __future__ import annotations
 
@@ -53,8 +44,8 @@ def main():
     ap.add_argument("--save", default="", help="JSON file to write the results to")
     args = ap.parse_args()
 
-    # One thread per process: whoever wants to parallelize runs several processes
-    # on subsets of generations, instead of making them contend for the same CPU.
+    # One thread per process: to parallelize, several processes run on subsets of
+    # generations.
     torch.set_num_threads(1)
 
     gens = sorted(f for f in os.listdir(args.folder)
@@ -92,8 +83,7 @@ def main():
               f"{r['seconds']:>7.0f}", flush=True)
 
     # Generation 0 is the initial network: against an opponent that really
-    # searches it must score zero. If it does not, the defect is in the test bench
-    # and not in the networks, and the rest of the table means nothing.
+    # searches it must score zero, which checks the test bench.
     zero = next((r for r in results if r["cycle"] == 0), None)
     if zero is not None:
         verdict = "OK" if zero["score"] <= 0.05 else "SUSPECT"

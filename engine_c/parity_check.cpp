@@ -1,8 +1,7 @@
 // PARITY check of the LibTorch backend against PyTorch.
 //
-// It is the make-or-break test of the C++ engine: without it the engine could
-// run very fast and play in a subtly different way without anyone noticing. Run
-// it on the machine with LibTorch BEFORE using the engine to produce results.
+// Run it on the machine with LibTorch BEFORE using the engine to produce
+// results.
 //
 //   1) python engine_c/tools/export_jit.py weights/champion.pt model_jit.pt cuda
 //   2) ./engine_c/build/parity_check model_jit.pt cuda
@@ -66,8 +65,7 @@ int main(int argc, char** argv) {
     std::vector<float> logits((size_t)n * ENC_POLICY_SIZE), values((size_t)n);
     try {
         // STRICT fp32 for the comparison: with TF32 on, the two sides can
-        // differ by ~1e-3 on the logits from arithmetic alone, and that noise
-        // hides the real question (do they compute the same thing?). The Python
+        // differ by ~1e-3 on the logits from arithmetic alone. The Python
         // reference is generated with the same setting by
         // engine_c/tools/export_jit.py.
         set_tf32(false);
@@ -79,10 +77,8 @@ int main(int argc, char** argv) {
     }
 
     // --- raw differences, with THEIR SCALE ------------------------------
-    // A verdict based only on |diff| of the logits against a fixed threshold
-    // would be wrong: logits are UNBOUNDED, values live in [-1,1], and the same
-    // absolute tolerance on both measures two different things. So the scale
-    // and the relative error are reported too.
+    // Logits are UNBOUNDED and values live in [-1,1]: the scale and the
+    // relative error are reported too.
     double max_logit_diff = 0.0, max_value_diff = 0.0, logit_scale = 0.0;
     for (size_t i = 0; i < logits.size(); i++) {
         max_logit_diff = std::max(max_logit_diff,
@@ -95,15 +91,10 @@ int main(int argc, char** argv) {
     double rel_logit = max_logit_diff / std::max(1.0, logit_scale);
 
     // --- what REALLY determines the engine's behavior ---------------------
-    // The MCTS does not use the raw logits: it uses the PROBABILITIES derived
-    // from them (softmax) and the value. A difference of 3e-3 on a logit of
-    // magnitude 8 does not visibly move the distribution; a difference in the
-    // probabilities instead changes which moves get explored. This is the
-    // comparison that decides whether the engine PLAYS the same way.
-    //
-    // NOTE: it stays a strict criterion for real bugs. A wrong memory layout,
-    // swapped weights or a wrong forward pass produce probability differences
-    // of order 0.1-1, i.e. thousands of times the threshold.
+    // The MCTS uses the PROBABILITIES derived from the logits (softmax) and
+    // the value: this comparison decides whether the engine PLAYS the same
+    // way. A wrong memory layout, swapped weights or a wrong forward pass
+    // produce probability differences of order 0.1-1.
     double max_prob_diff = 0.0;
     for (int b = 0; b < n; b++) {
         const float* a = logits.data() + (size_t)b * ENC_POLICY_SIZE;
@@ -126,9 +117,8 @@ int main(int argc, char** argv) {
 
     // --- negative control: does the criterion discriminate? --------------
     // The reference is compared with a DELIBERATELY wrong version of itself
-    // (logits in reversed order, as a wrong memory layout would give). If the
-    // threshold did not reject even this, the test would be vacuous and
-    // "PARITY OK" would mean nothing.
+    // (logits in reversed order, as a wrong memory layout would give), which
+    // the threshold must reject.
     double sabotage_diff = 0.0;
     {
         const float* r = ref.data();

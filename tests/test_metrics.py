@@ -2,9 +2,8 @@
 Tests of the metrics collection (metrics.py) and of the alpha-beta opponents
 (players.AlphaBetaPlayer).
 
-The most important check is the MONOTONICITY of the alpha-beta ladder: if a
-greater depth did not beat a smaller one, the anchors would measure nothing and
-the strength curve in the thesis would be meaningless.
+It includes the MONOTONICITY of the alpha-beta ladder: a greater depth beats
+a smaller one.
 """
 from __future__ import annotations
 import csv
@@ -116,8 +115,7 @@ def test_ab_ladder():
     s_ab3 = _duel(AlphaBetaPlayer(3), AlphaBetaPlayer(2))
     check(s_ab3 > 0.5, f"ab3 beats ab2 ({s_ab3:.2f})")
 
-    # quiescence is what makes an even depth sensible: without it, ab2 came out
-    # WEAKER than greedy (measured 0.40)
+    # with quiescence, depth 2 beats greedy
     check(AlphaBetaPlayer(2).MAX_EXT > 0, "quiescence active")
 
     # deterministic for the same seed
@@ -130,10 +128,8 @@ def test_ab_ladder():
 
 def test_tt_equivalence():
     print("--- the transposition table does not change the play ---")
-    # An essential check: a table that stores values obtained under pruning
-    # WITHOUT recording their bound type returns wrong numbers when read back
-    # with a different alpha-beta window. The anchor would change behavior
-    # silently, and the strength curve with it.
+    # With and without the transposition table, the same results: the table
+    # records the bound type of the values obtained under pruning.
     rng = np.random.default_rng(11)
     rp = RandomPlayer()
     positions = []

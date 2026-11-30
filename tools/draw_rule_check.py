@@ -71,9 +71,8 @@ for g in range(GAMES):
         before = pos.board
         n_before = sum(1 for p in before if p != 0)
         # The first plies are sampled from the visits, with noise at the root:
-        # without it a deterministic network always plays THE SAME game and ten
-        # repetitions are not ten observations (see defect 5.1 in
-        # docs/results.md).
+        # a deterministic network would otherwise always play THE SAME game (see
+        # §5.1 of docs/results.md).
         root = MCTS(ev, n_sims=SIMS, batch_size=8, rng=rng).run(
             pos, add_noise=(plies < 12))
         children = list(root.children.items())

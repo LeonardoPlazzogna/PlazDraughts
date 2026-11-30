@@ -1,11 +1,10 @@
 """
 Tests of the SPRT (sprt.py).
 
-The check that matters is not that the formulas are written correctly, but that
-the test REALLY has the statistical properties it promises. It is verified by
-Monte Carlo simulation: thousands of matches are generated between opponents of
-KNOWN strength and the real error rates are measured, comparing them with the
-declared ones and with the fixed-threshold gate the SPRT replaces.
+The statistical properties are verified by Monte Carlo simulation: thousands
+of matches are generated between opponents of KNOWN strength and the real error
+rates are measured, compared with the declared ones and with a fixed-threshold
+gate.
 """
 from __future__ import annotations
 import os
@@ -126,24 +125,22 @@ def test_game_economy():
 def test_score_ci():
     """The interval printed by calibrate.py and tools/compare.py.
 
-    It used to be copied in both, with two different explanations; it lives in
-    sprt.py now, so it is tested where every other statistic of this project is.
+    It lives in sprt.py.
     """
     print("--- score and confidence interval ---")
     from sprt import score_ci
 
     s, ci = score_ci(0, 40, 0)
     check(abs(s - 0.5) < 1e-12, f"forty draws score exactly 0.5 ({s:.3f})")
-    # The point of the regularization: a unanimous sample must NOT come back
-    # with an interval of zero width.
+    # With the regularization, a unanimous sample does NOT come back with an
+    # interval of zero width.
     check(ci > 0.0, f"forty identical games still carry uncertainty (+-{ci:.3f})")
 
     s, ci = score_ci(10, 0, 0)
     check(abs(s - 1.0) < 1e-12 and ci > 0.0,
           f"ten wins score 1.000 and keep an interval (+-{ci:.3f})")
 
-    # Distinct games are what the interval may be divided by: claiming more
-    # than there are is how a difference that does not exist gets declared.
+    # The interval is divided by the distinct games.
     _, wide = score_ci(17, 47, 36, n_eff=16)
     _, narrow = score_ci(17, 47, 36)
     check(wide > narrow,

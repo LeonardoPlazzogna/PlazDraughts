@@ -4,18 +4,14 @@
  * The contract is one method, `evaluateBatch(positions)`, returning for each
  * position `{priors, value}` where `priors` is a list of {move, prior} over the
  * LEGAL moves and `value` is in [-1, 1] from the point of view of the side to
- * move. Keeping it to one batched method is what lets the search collect a wave
- * of leaves and pay for a single call into the network.
+ * move. The search sends a whole wave of leaves in one call.
  */
 import { priorsFromLogits } from "./encoder.js";
 
 /**
- * No network: every legal move equally likely, every position even.
- *
- * It is not a toy. It gives a playable opponent before any model is downloaded,
- * it is what the tests use to exercise the search on its own, and it is what the
- * worker falls back to when a model will not load -- the game goes on, and the
- * page says what it is really playing against.
+ * No network: every legal move equally likely, every position even. Used
+ * before a model is loaded, by the tests of the search, and by the worker when
+ * a model does not load (the page then says so).
  */
 export class UniformEvaluator {
   async evaluateBatch(positions) {

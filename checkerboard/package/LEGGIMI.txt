@@ -1,0 +1,48 @@
+PlazDraughts 1.0 per CheckerBoard
+=================================
+
+Un motore di dama italiana che ha imparato giocando contro se stesso: una rete
+neurale (il campione del run B, dopo 200 cicli e 80.000 partite) e una ricerca
+ad albero Monte Carlo. E' lo stesso motore che gioca sul sito di PlazDraughts.
+
+Serve
+-----
+- Windows 10 o 11 a 64 bit.
+- CheckerBoard a 64 bit, di Martin Fierz: https://www.fierz.ch/download.php
+  ("CheckerBoard 1.72 64-bit"). La versione a 32 bit non carica questo motore.
+Non serve una scheda grafica: gira sul processore. Non serve installare altro:
+la rete e' dentro il file plazdraughts64.dll.
+
+Installazione
+-------------
+1. Copia plazdraughts64.dll nella cartella "engines" di CheckerBoard, di solito
+   C:\Program Files\CheckerBoard64\engines (Windows chiede il permesso di
+   amministratore).
+2. Apri CheckerBoard e scegli "Engine > Select...": metti PlazDraughts come
+   motore principale. Il motore dichiara di giocare la dama italiana.
+3. Con "Level" scegli quanto pensa a ogni mossa.
+
+Come pensa
+----------
+- Usa circa nove decimi del tempo per mossa scelto con "Level": piu' tempo,
+  piu' simulazioni, gioco piu' forte. Un portatile recente ne fa da qualche
+  centinaio a piu' di mille al secondo.
+- Il pulsante "Play now" di CheckerBoard lo fa giocare subito.
+- Nella barra di stato scrive la mossa, quanta parte della ricerca le ha
+  dato, le simulazioni fatte e il punteggio che si aspetta.
+- Gioca sempre la mossa piu' cercata: nella stessa posizione, la stessa mossa.
+- Non ha libro di aperture ne' database dei finali: gioca tutto da solo.
+
+Forza
+-----
+Contro Kingsrow Italian, uno dei programmi piu' forti per la dama italiana,
+non vince: anche con Kingsrow rallentato a un centesimo di secondo a mossa,
+pareggia una parte delle partite e perde le altre.
+
+Licenza
+-------
+MIT (LICENSE.txt), (c) 2026 Leonardo Plazzogna. Il file contiene anche parti
+delle librerie del compilatore MinGW-w64: le loro licenze sono in
+THIRD-PARTY.txt.
+
+Codice e documentazione: https://github.com/LeonardoPlazzogna/PlazDraughts

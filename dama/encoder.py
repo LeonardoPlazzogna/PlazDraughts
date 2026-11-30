@@ -3,17 +3,17 @@ Italian draughts: position -> tensor encoding and the compact action space.
 
 Network input: a [IN_PLANES=7, 8, 8] tensor, canonicalized to the point of view
 of the side to move (for Black the board is rotated 180 degrees and the colors
-are swapped: square s becomes 63 - s). Planes: 4 for the pieces (our and their
-men and kings) plus 3 engineered ones: dark-square mask, capture available
-(captures are mandatory), no-progress counter.
+are swapped: square s becomes 63 - s). Planes: 4 for the pieces (the men and
+kings of the side to move and of the opponent) plus 3 engineered ones:
+dark-square mask, capture available (captures are mandatory), no-progress
+counter.
 
-COMPACT ACTION. Instead of from(64) x to(64) = 4096 indices, about 99% of which
-can never occur in draughts, a move is described by its FIRST step:
+COMPACT ACTION. A move is described by its FIRST step:
 
     index = dark_square(32) * 8 + direction(4) * 2 + mode(2)            -> 256
 
   direction in {NW, NE, SW, SE} in the CANONICAL FRAME (relative to the side to
-  move: "we" advance towards row 0), mode in {step, jump}. Each direction owns
+  move, which advances towards row 0), mode in {step, jump}. Each direction owns
   two consecutive slots, step first and jump second: index = 8s + 2d + m.
 
   For a multiple capture the index describes the FIRST jump only. Two legal
@@ -22,9 +22,7 @@ can never occur in draughts, a move is described by its FIRST step:
   distinct indices only, then the probability is split evenly among the moves
   sharing an index).
 
-  256 is 16x smaller than 4096: fewer parameters, faster convergence, a lighter
-  policy head. Light squares have no slots at all: they are not generated and
-  then masked, they simply do not exist in the action space.
+  Light squares have no slots in the action space.
 """
 from __future__ import annotations
 import numpy as np
@@ -43,7 +41,7 @@ N_MODES = 2
 SLOTS = N_DIRS * N_MODES               # 8 slots per square
 POLICY_SIZE = len(DARK_SQUARES) * SLOTS  # 32 * 8 = 256 (dark squares only)
 
-# diagonal directions in a fixed order (canonical frame: "we" move up)
+# diagonal directions in a fixed order (canonical frame: the side to move moves up)
 DIR_LIST = ((-1, -1), (-1, 1), (1, -1), (1, 1))
 DIR_TO_IDX = {d: i for i, d in enumerate(DIR_LIST)}
 
@@ -58,9 +56,9 @@ def canon_sq(s: int, flip: bool) -> int:
 
 def encode(pos: Position) -> np.ndarray:
     """Position -> [7, 8, 8] tensor, canonicalized to the point of view of the
-    side to move. Planes: 0 our men, 1 our kings, 2 their men, 3 their kings,
-    4 dark-square mask, 5 capture available (broadcast), 6 normalized
-    no-progress counter (broadcast)."""
+    side to move. Planes: 0 its men, 1 its kings, 2 the opponent's men, 3 the
+    opponent's kings, 4 dark-square mask, 5 capture available (broadcast),
+    6 normalized no-progress counter (broadcast)."""
     planes = np.zeros((IN_PLANES, 8, 8), dtype=np.float32)
     flip = _flip(pos)
     turn = pos.turn

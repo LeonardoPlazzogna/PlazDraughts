@@ -5,39 +5,23 @@
     python benchmark.py --weights weights/champion.pt more precise (see below)
     python benchmark.py --games 12                    larger sample
 
-It returns an estimate, not a verdict: how much a cycle costs, how it breaks
-down, and how much the whole run would cost.
+It returns an estimate: how much a cycle costs, how it breaks down, and how
+much the whole run would cost.
 
-WHY IT IS NOT ESTIMATED ON PAPER. Between the compiled engine on a graphics
-card and the interpreted path on a processor there are almost two orders of
-magnitude. Where a given machine falls inside that range can only be known by
-measuring it.
-
-WHAT IT MEASURES. A cycle has several phases and their proportion is not what
-one would guess: the arena, not self-play, is usually the largest item, so a
-benchmark that timed only self-play would be off by a wide factor. Here
-self-play, arena, training and the fixed-depth opponents are measured
-separately, and the cycle is recomposed with the real cadences (generation
-ladder every 10 cycles, strength test every 20, deep anchor every 60).
+WHAT IT MEASURES. Self-play, arena, training and the fixed-depth opponents,
+separately; the cycle is recomposed with the run's cadences (generation ladder
+every 10 cycles, strength test every 20, deep anchor every 60).
 
 HOW IT MEASURES. Through the SAME mechanisms as the run: the same process pool
 and, when the network is not on the CPU, the same central inference server; with
---engine, the compiled engine's own self-play and arena. Timing a game inside a
-single process would give a nicer and false number, because it would leave out
-the cost of inter-process communication and the gain of batching the requests --
-i.e. what decides the real speed.
+--engine, the compiled engine's own self-play and arena.
 
-THE MAIN SOURCE OF ERROR, and how it is handled. The cost of a game is
-proportional to its LENGTH, and games get longer as the network learns (the
-figures are in docs/results.md, section 1). A benchmark that timed the games of
-a freshly initialized network would underestimate the cost. So what is measured
-here is not the cost per game but the cost PER PLY -- which depends on the
-machine and not on the state of training -- and it is projected onto the
-steady-state length.
+THE LENGTH OF THE GAMES. The cost of a game is proportional to its LENGTH, and
+games get longer as the network learns (docs/results.md, section 1). So the
+cost is measured PER PLY and projected onto the steady-state length.
 
 With --weights it starts from an already trained network and the length is
-measured instead of assumed: it is the most precise variant, and the one to
-prefer if a champion from an earlier run is available.
+measured instead of assumed: the most precise variant.
 """
 from __future__ import annotations
 
@@ -62,9 +46,7 @@ STEADY_PLIES = 155.0
 class _Tee:
     """Sends everything to the screen AND to a file.
 
-    It exists for the case where whoever measures is not whoever reads: the
-    compute machine is elsewhere, and the results must stay on disk instead of
-    in a terminal's scrollback.
+    The results stay on disk, as well as in the terminal.
     """
 
     def __init__(self, stream, file):
@@ -73,8 +55,8 @@ class _Tee:
     def write(self, s):
         self.stream.write(s)
         self.file.write(s)
-        # Without a flush, an interruption halfway leaves the file truncated
-        # exactly where it had got to: the most interesting part.
+        # Flushed at every write, so an interruption leaves the file complete up to
+        # that point.
         self.file.flush()
         return len(s)
 
@@ -127,9 +109,8 @@ def _duration(s: float) -> str:
 def _kill_tree(proc) -> None:
     """Closes a process AND its descendants.
 
-    Windows has no process groups as Unix does: killing the parent leaves the
-    children alive and orphaned, and nobody reaps them any more. It is delegated
-    to taskkill, which knows how to walk the tree.
+    On Windows, killing the parent leaves the children alive: taskkill walks
+    the tree.
     """
     import signal
     import subprocess
@@ -146,20 +127,15 @@ def _kill_tree(proc) -> None:
 def measure_usable_cores(repeats: int = 3) -> float | None:
     """Usable cores, asking usable_cores.py.
 
-    It runs as a SEPARATE PROCESS and not in here: on Windows the children
-    re-import the main module, and this one imports torch. Done inline, dozens of
-    children import torch dozens of times and the measurement never finishes.
+    It runs as a SEPARATE PROCESS: on Windows the children re-import the main
+    module, and this one imports torch.
     """
     import subprocess
     prog = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'usable_cores.py')
     if not os.path.exists(prog):
         return None
-    # The child has children of its own -- the measurement saturates the machine
-    # with dozens of processes -- and at the deadline ALL of them must be closed.
-    # subprocess.run with just a timeout kills the leader and leaves the
-    # grandchildren alive: observed, 27 processes left around for over twenty
-    # hours after a measurement gone wrong. On Windows taskkill /T is needed,
-    # elsewhere the process group.
+    # The child has children of its own, and at the deadline ALL of them are
+    # closed: taskkill /T on Windows, the process group elsewhere.
     kw = {} if os.name == 'nt' else {'start_new_session': True}
     proc = subprocess.Popen(
         [sys.executable, prog, '--repeats', str(repeats)],
@@ -187,9 +163,7 @@ def measure_usable_cores(repeats: int = 3) -> float | None:
     m = re.search(r'DAMA_CPP_THREADS=(\d+)', r.stdout or '')
     if m:
         return float(m.group(1))
-    # A failure of the subprocess must NOT be swallowed: without this, the
-    # measurement is skipped silently and the benchmark goes on with the
-    # declared cores as if nothing had happened.
+    # A failure of the subprocess is reported, not swallowed.
     print(f"  the core measurement produced no value (exit {r.returncode}).")
     tail = (r.stderr or "").strip().splitlines()
     for line in tail[-4:]:
@@ -211,10 +185,8 @@ def environment(device: str) -> None:
         print(f"  torch's CUDA         : {torch.version.cuda}")
     print(f"  requested device     : {device}")
 
-    # It is not enough for the library to declare the card available: an
-    # allocation is really made. A declared but non-working device silently makes
-    # everything fall back on the CPU, and the benchmark would measure another
-    # configuration.
+    # An allocation is really made on the card, beyond what the library
+    # declares.
     if device != "cpu":
         try:
             torch.zeros(8, device=device) * 2
@@ -233,15 +205,8 @@ def measure_engine(args, net_kwargs, ckpt: str) -> dict:
     """Self-play and arena from the COMPILED ENGINE, i.e. from the path the
     conductor really uses when the engine is there.
 
-    Without this route the benchmark would measure the interpreted path -- which
-    with the engine available is only the FALLBACK -- and would return a
-    pessimistic estimate exactly in the best configuration. The two routes are
-    not comparable: threads in a single process against separate processes,
-    shared memory against inter-process queues.
-
-    The model EXPORT is measured too, which the conductor redoes at every cycle
-    to hand the network to the engine: it is a per-cycle cost like the others,
-    and easy to forget because it belongs to none of the phases.
+    The model EXPORT is measured too: the conductor redoes it at every cycle to
+    hand the network to the engine.
     """
     import cpp_engine
     from model import PolicyValueNet
@@ -306,12 +271,9 @@ def measure_engine(args, net_kwargs, ckpt: str) -> dict:
     _rule("=")
     print(f"  4. TRAINING ({args.epochs} epoch(s))")
     _rule("=")
-    # The samples are REPLICATED until a few batches are filled. The per-sample
+    # The samples are REPLICATED until a few batches are filled: the per-sample
     # training cost depends on the tensor sizes and on the batch, not on what
-    # they contain, so replicating them measures the same rate. Without it the
-    # phase was almost always left out: at test settings a game yields ~90
-    # samples and the real batch is 1024, so twelve games were needed just not to
-    # skip it -- and the estimate came out incomplete.
+    # they contain.
     target = 4 * args.batch
     if 0 < len(samples) < target:
         rounds = -(-target // len(samples))
@@ -337,13 +299,8 @@ def measure_engine(args, net_kwargs, ckpt: str) -> dict:
 def measure_fp16(args, net_kwargs, ckpt: str) -> None:
     """How much half precision pays, measured instead of assumed.
 
-    On recent cards it typically halves the inference cost, but "typically" is
-    not a number: it depends on the card, on the batch size and on the network.
-    Here the SAME games are played twice, with and without, and the cost per ply
-    is compared.
-
-    On the CPU it makes no sense and usually makes things worse: if the device is
-    the CPU the test is skipped, saying so.
+    The SAME games are played twice, with and without, and the cost per ply is
+    compared. On the CPU the test is skipped, saying so.
     """
     import cpp_engine
     from model import PolicyValueNet
@@ -412,7 +369,7 @@ def measure(args, net_kwargs, ckpt: str) -> dict:
               f"(max batch {args.server_batch}, {args.workers} processes)\n")
 
     pool = WorkerPool(net_kwargs, args.workers, server=server)
-    torch.set_num_threads(1)   # the main process must not compete for the cores
+    torch.set_num_threads(1)   # the main process does not compete for the cores
 
     m = {}
     try:
@@ -443,8 +400,7 @@ def measure(args, net_kwargs, ckpt: str) -> dict:
         pool.arena(ckpt, ckpt, args.arena, args.sims, args.mcts_batch, 999)
         dt = time.time() - t0
         # The arena does not report plies: the same length as self-play is
-        # assumed, which is reasonable because they are complete games with the
-        # same search on both sides.
+        # assumed.
         m["t_ply_ar"] = dt / (args.arena * m["measured_plies"])
         print(f"  total time             : {_duration(dt)}")
         print(f"  cost per ply           : {m['t_ply_ar']*1000:.1f} ms")
@@ -488,16 +444,12 @@ def measure_alphabeta(args, net_kwargs, ckpt: str) -> dict:
     """Fixed-depth opponents, measured separately.
 
     The conductor ALWAYS plays them on the interpreted, sequential path, even
-    when the compiled engine covers self-play and arena: that is why they cost
-    disproportionately compared with the rest. Living here, both measurement
-    routes can call it.
+    when the compiled engine covers self-play and arena. Both measurement routes
+    call this function.
     """
     m = {}
     # --- fixed-depth opponents ---------------------------------------------
-    # SEQUENTIAL path, not the pool: that is how it runs in the run, and it is
-    # why it costs disproportionately. It must be measured separately, otherwise
-    # it would be estimated with the cost of a normal game and be off by an
-    # order of magnitude.
+    # SEQUENTIAL path, not the pool, as in the run.
     _rule("=")
     print(f"  4. FIXED-DEPTH OPPONENTS ({args.ab_games} games per level)")
     _rule("=")
@@ -512,13 +464,8 @@ def measure_alphabeta(args, net_kwargs, ckpt: str) -> dict:
     ev = NetEvaluator(net.to(args.device), args.device)
     m["t_ply_ab"] = {}
 
-    # The DEEP anchor must be measured too, otherwise its cost disappears from
-    # the estimate. (A condition that required depth 8 to be among the measured
-    # depths never held -- those are 4 and 6 -- and the item silently stayed at
-    # zero while the documentation claimed to include it.)
-    #
-    # It costs several times more per move than the shallower ones, so it is
-    # measured with fewer games: a unit cost is needed, not a score.
+    # The DEEP anchor too, with fewer games: a unit cost is needed, not a
+    # score.
     levels = [(d, args.ab_games) for d in args.ab_depths]
     if args.deep_every > 0 and args.deep_depth not in args.ab_depths:
         levels.append((args.deep_depth, args.ab_deep_games))
@@ -544,24 +491,13 @@ def sweep(args, net_kwargs, ckpt: str) -> None:
     """Tries the combinations of the parallelism parameters and says which is
     the fastest ON THIS machine.
 
-    None of these values is tuned for a Windows machine with a graphics card,
-    because they were chosen without one to measure on. The defaults come from
-    a Linux machine with dozens of processes, where the server's queue is
-    always full; with four processes -- the cap imposed on Windows by the
-    native crash -- the situation is reversed: the card gets batches of a few
-    dozen positions against a cap of 256, and spends most of its time waiting.
+    The three levers:
 
-    The three levers, and what they do:
-
-      workers    how many play in parallel. On Windows the conductor cannot go
-                 beyond 4 without risking the native crash, so trying more here
-                 would find an unusable optimum.
-      leaves     how many positions each process sends at once. Raising it
-                 enlarges the batches without adding processes -- it is the
-                 lever left when the processes are stuck at four.
-      wait       how long the server waits before starting, in milliseconds.
-                 Zero means "go with what there is": with few processes that
-                 means tiny batches.
+      workers    how many play in parallel (on Windows at most 4, as in the
+                 conductor).
+      leaves     how many positions each process sends at once.
+      wait       how long the server waits before starting, in milliseconds;
+                 zero means "go with what there is".
     """
     from parallel import WorkerPool
     _rule("=")
@@ -618,13 +554,7 @@ def sweep(args, net_kwargs, ckpt: str) -> None:
 
 
 def sprt_block(threads: int) -> int:
-    """The SPRT block as the conductor computes it.
-
-    Duplicated here on purpose: the benchmark must measure the configuration the
-    run will really use, and in the conductor the block is NOT independent of
-    the threads -- it is derived from them. Tuning with an arbitrary block would
-    measure a configuration that does not exist.
-    """
+    """The SPRT block as the conductor computes it, from the threads."""
     return max(10, min(100, threads))
 
 
@@ -657,29 +587,16 @@ def _median(v):
 def sweep_arena(args, net_kwargs, ckpt: str) -> None:
     """Tunes the ARENA parameters, the most expensive phase of the cycle.
 
-    Why it deserves its own search and the self-play one is not enough: the arena
-    pits TWO different networks against each other, which cannot share a batch.
-    So the engine uses two separate hubs, and the card makes two passes instead
-    of one, each on a smaller batch. An arena game therefore costs several times
-    a self-play game, and the arena ends up the largest item of the cycle.
+    The arena pits TWO different networks against each other, which cannot share
+    a batch: the engine uses two separate hubs.
 
-    THE THREE LEVERS. The THREADS decide how many games are in flight, because
-    each thread plays one at a time and stays blocked on its own request. The
-    leaf BATCHING decides how large each request is. The BLOCK is not free: the
-    conductor derives it from the threads, and that link is reproduced here,
-    otherwise a configuration that does not exist would be tuned.
+    THE THREE LEVERS. The THREADS decide how many games are in flight (each thread
+    plays one at a time). The leaf BATCHING decides how large each request is. The
+    BLOCK is derived from the threads, as in the conductor. The maximum batch per
+    hub is (threads / 2) x leaves.
 
-    THE CEILING, worth knowing before turning the knobs: the requests in flight
-    are at most as many as the threads and each hub sees about half of them, so
-    the maximum batch per hub is (threads / 2) x leaves. The batching actually
-    reached stays well below that ceiling.
-
-    WHY EVERY COMBINATION IS REPEATED. Repeating the same command can give
-    costs per ply further apart than the configurations being compared, which
-    differ by little. A single round does not measure, it probes -- and whoever
-    tunes on a remote machine does one round and trusts it. So it is repeated,
-    the median is reported with the spread, and when the first two cannot be
-    told apart it is SAID instead of declaring a winner.
+    Every combination is REPEATED: the median is reported with the spread, and
+    when the first two cannot be told apart it is said.
     """
     import cpp_engine
     from model import PolicyValueNet
@@ -706,10 +623,8 @@ def sweep_arena(args, net_kwargs, ckpt: str) -> None:
         print(f"  forced block: {args.arena_block}")
     print()
 
-    # The model is exported ONCE, before the clock starts: otherwise every round
-    # would pay again, inside its own time, a fixed cost equal for all, which
-    # dilutes exactly the difference to be measured. The two copies are the same
-    # network -- here the batching mechanics are tuned, not who wins.
+    # The model is exported ONCE, before the clock starts. The two copies are the
+    # same network: the batching is tuned, not who wins.
     work = tempfile.mkdtemp(prefix="dama_arena_")
     planes = net_kwargs.get("in_planes", 7)
     cpp_engine.export_jit(net, os.path.join(work, "arena_a.pt"), planes)
@@ -736,9 +651,7 @@ def sweep_arena(args, net_kwargs, ckpt: str) -> None:
                     batches = [x for g in rounds for x in g[2]]
                     bat = _median(batches) if batches else 0.0
                     plies = _median([g[3] for g in rounds])
-                    # The spread is the only thing that says whether the number
-                    # next to it means anything: without it, two random
-                    # measurements look like a ranking.
+                    # The spread, next to the median.
                     spread = (hi - lo) / ms if ms else 0.0
                     results.append((ms, lo, hi, ph, threads, leaves, n, bat, plies))
                     print(f"  {threads:>7}{leaves:>8}{n:>8}{bat:>8.1f}{plies:>8.0f}"
@@ -756,9 +669,7 @@ def sweep_arena(args, net_kwargs, ckpt: str) -> None:
     print("  BEST CONFIGURATION FOR THE ARENA")
     _rule("=")
 
-    # Two combinations can be told apart only if their intervals do not overlap.
-    # With few rounds and a busy machine this is often not the case, and
-    # declaring a winner then means making one up.
+    # Two combinations are told apart only if their intervals do not overlap.
     uncertain = len(results) > 1 and results[1][1] <= hi
     if uncertain:
         print("  THE MEASUREMENT CANNOT TELL THE FIRST TWO APART.")
@@ -804,9 +715,7 @@ def sweep_arena(args, net_kwargs, ckpt: str) -> None:
     print("  and paid for the whole run. Before raising the leaves, measure")
     print("  what they cost: the engine has --mcts-batch-b for that.")
 
-    # An optimum falling on the EDGE of the grid is not an optimum: it is the
-    # point where the grid ended. Saying so is the only difference between a
-    # measurement and a number that looks like one.
+    # An optimum on the EDGE of the grid is reported as such.
     edges = []
     if len(args.arena_leaves) > 1 and leaves in (min(args.arena_leaves),
                                                  max(args.arena_leaves)):
@@ -831,26 +740,15 @@ def estimate(args, m: dict) -> float:
     print("  ESTIMATE OF THE COMPLETE RUN")
     _rule("=")
 
-    # With an already trained network the measured length IS the steady-state
-    # one, and using it instead of a table value is the whole reason why
-    # --weights is worth passing. With a random network instead the measurement
-    # does not represent the run and is replaced by the known steady-state length.
+    # With an already trained network the measured length is the steady-state
+    # one; with a random network the known steady-state length is used.
     measured = m["measured_plies"]
-    # NEVER ASSUME THAT GAMES WILL GET SHORTER. The correction exists because a
-    # weak network plays short games and would underestimate the steady-state
-    # cost. But the length does not depend only on the network's strength: an
-    # untrained network can also produce games LONGER than the steady-state ones,
-    # and applying the correction blindly would then cut the estimate for no
-    # reason -- an invented gain, and in the dangerous direction to boot.
-    #
-    # With a trained network the measured length is used, which is the good
-    # figure. Without one, the LONGER of the measured and the steady-state length
-    # is taken.
+    # Without a trained network, the LONGER of the measured and the steady-state
+    # length is taken.
     L = measured if args.weights else max(measured, args.plies)
     print(f"  length measured here     : {measured:.0f} plies")
-    # Length is the noisiest quantity of the whole measurement: between two
-    # rounds of a few games 54 and 216 plies were seen. With a small sample it
-    # must be said, otherwise a mean of three games is taken as precise.
+    # Length is the noisiest quantity of the measurement: a small sample is
+    # reported as such.
     if args.games < 6:
         print(f"  WARNING: mean over only {args.games} games, very noisy.")
         print("  Length is the quantity that weighs most on the estimate: with")
@@ -876,7 +774,7 @@ def estimate(args, m: dict) -> float:
     training = args.window * args.epochs * m["t_sample"]
 
     # Generation ladder: arena games against the last anchors, every GEN_EVERY
-    # cycles. Easy to forget, and not small.
+    # cycles.
     ladder = (args.gen_games * args.gen_anchors * L * m["t_ply_ar"]
               / max(1, args.gen_every))
 
@@ -890,7 +788,7 @@ def estimate(args, m: dict) -> float:
                      / args.deep_every)
 
     # Exporting the model to TorchScript: the conductor redoes it every cycle to
-    # hand the network to the engine. Small, but it belongs to the cycle.
+    # hand the network to the engine.
     export = m.get("t_export", 0.0)
     cycle = selfplay + arena + training + ladder + strength + export
     items = (("self-play", selfplay), ("arena", arena),
@@ -909,17 +807,15 @@ def estimate(args, m: dict) -> float:
         print(f"  {n:>8}{_duration(n * cycle):>22}")
     print()
 
-    # The dominant uncertainty is not the clock but the length of the games:
-    # stating it is more honest, and more useful, than a single figure.
+    # The dominant uncertainty is the length of the games: a range is given.
     if args.weights:
         low, high = total * 0.90, total * 1.15
         explain = ("  A narrow interval because the length of the games was measured\n"
                    "  and not assumed. What remains is the margin of the small sample\n"
                    "  and of the residual growth in the final cycles.")
     else:
-        # min() and not the plain ratio: if the measured games are already longer
-        # than the steady-state ones the ratio exceeds 1 and the "low" end would
-        # come out ABOVE the high one -- a reversed interval.
+        # min(): if the measured games are already longer than the steady-state ones
+        # the ratio exceeds 1.
         low = total * min(1.0, measured / L)
         high = total * 1.15
         explain = ("  The low end holds if games stayed as long as those just\n"
@@ -933,12 +829,8 @@ def estimate(args, m: dict) -> float:
     _rule("=")
     print(f"  plausible interval: from {_duration(low)} to {_duration(high)}")
 
-    # A phase left out of the estimate cannot go unnoticed in the total. Training
-    # is skipped when the test games produce fewer samples than a batch -- it
-    # happens with few games and few simulations -- and without a warning the
-    # total looks complete. Training can be worth a large share of the cycle, so
-    # an estimate that silently leaves it out is not comparable with one that
-    # includes it.
+    # Training is skipped when the test games produce fewer samples than a
+    # batch: the total then says so.
     if m.get("t_sample", 0) <= 0:
         print()
         print("  WARNING: TRAINING is not included in these numbers.")
@@ -967,9 +859,8 @@ def main():
     ap.add_argument("--channels", type=int, default=96)
     ap.add_argument("--blocks", type=int, default=6)
     ap.add_argument("--epochs", type=int, default=2)
-    # MUST match the conductor's batch (DAMA_BATCH, default 1024): the per-sample
-    # cost depends heavily on the batch -- 28 ms with 64, 5.5 with 256 on the
-    # same machine -- and it is multiplied by over a million.
+    # The conductor's batch (DAMA_BATCH, default 1024): the per-sample cost
+    # depends heavily on the batch.
     ap.add_argument("--batch", type=int, default=1024)
     ap.add_argument("--discount", type=float, default=0.99)
     # compiled path: it is the production one when the engine is there
@@ -1012,15 +903,10 @@ def main():
     # ARENA tuning: levers, values and block size
     ap.add_argument("--sweep-arena", action="store_true",
                     help="tune the arena parameters, the most expensive phase")
-    # Measures only the cores and exits. It exists because the preflight had ITS
-    # OWN route for the same measurement, which called usable_cores.py with no
-    # deadline and without closing the child processes: two implementations, only
-    # one of them protected. Better a single one, the one already verified.
+    # Measures only the cores and exits (the preflight uses it).
     ap.add_argument("--cores-only", action="store_true",
                     help="measure the usable cores and stop")
-    # By default it SAVES. Whoever measures on a remote machine has no way of
-    # knowing which lines the reader will need, and an extra report on disk never
-    # did any harm; a lost measurement does.
+    # By default it SAVES a report.
     ap.add_argument("--report", default="auto",
                     help="file to save everything to ('no' to not save)")
     ap.add_argument("--seed", type=int, default=20260821,
@@ -1030,10 +916,7 @@ def main():
                     help="rounds of the core measurement")
     ap.add_argument("--arena-threads", type=int, nargs="+", default=[0],
                     help="0 = use --threads")
-    # Up to 64 because at 32 the optimum fell on the EDGE of the grid, and a grid
-    # that does not bracket the maximum has not measured it: it only says on
-    # which side it is. On a card, where large batches pay more than on the CPU,
-    # the maximum can be even further out.
+    # Up to 64, so that the grid brackets the maximum.
     ap.add_argument("--arena-leaves", type=int, nargs="+", default=[8, 16, 32, 64])
     ap.add_argument("--arena-block", type=int, nargs="+", default=[0],
                     help="games per SPRT block; 0 = the one derived from the threads")
@@ -1042,19 +925,15 @@ def main():
                          " be told from the noise")
     args = ap.parse_args()
 
-    # Opened BEFORE any print: a report that starts halfway does not contain the
-    # environment, which is the first thing to look at when the numbers come
-    # from a machine that is not at hand.
+    # Opened BEFORE any print, so the report contains the environment.
     if args.report != "no":
         open_report(args.report)
 
     if args.workers <= 0:
         args.workers = min(max(1, (os.cpu_count() or 2) - 1), 64)
         # On Windows a large pool can make the process die of a native crash
-        # during training (docs/running.md): the benchmark must measure a configuration
-        # the run can really use.
-        # The cap applies only to the PYTHON pool: with the compiled engine that
-        # pool is not even created, and the native crash cannot happen.
+        # during training (docs/running.md), so the PYTHON pool is capped as in the
+        # run; with the compiled engine that pool is not created.
         if os.name == "nt" and args.workers > 4 and not args.engine:
             print(f"  [Windows] workers reduced from {args.workers} to 4: with more than")
             print("            four the run can die of a native crash (docs/running.md).\n")
@@ -1062,9 +941,8 @@ def main():
 
     environment(args.device)
 
-    # The cores are MEASURED. On rented machines the declared and the usable
-    # ones do not coincide, and sizing the engine threads on the declared number
-    # means asking for more than there are.
+    # The cores are MEASURED: the usable ones can be fewer than the declared
+    # ones.
     usable = None
     if args.cores_only:
         args.cores = True       # it is the only thing that was asked
@@ -1072,8 +950,8 @@ def main():
         _rule('=')
         print("  USABLE CORES")
         _rule('=')
-        # usable_cores.py already prints everything (declared, quota, spread,
-        # suggestion): nothing is repeated here, only the value is read.
+        # usable_cores.py prints everything (declared, quota, spread, suggestion);
+        # only the value is read here.
         usable = measure_usable_cores(args.repeats)
         if usable is None:
             print("  without this measurement the declared cores are used, which on a")
@@ -1088,14 +966,9 @@ def main():
         print(f"  engine threads not given: using {args.threads}")
         print()
 
-    # FEWER GAMES THAN THREADS = the sample is measured, not the machine.
-    #
-    # In the engine each thread takes one game at a time: with 8 games and 12
-    # threads, four threads stay idle the whole time and the requests in flight --
-    # those that fill the batches sent to the card -- are eight instead of
-    # twelve. The resulting cost per ply is that of a smaller machine, so the
-    # benchmark would underestimate the machine and overestimate the duration of
-    # a run that plays hundreds of games per cycle.
+    # FEWER GAMES THAN THREADS: each thread takes one game at a time, so some
+    # threads would stay idle and the cost per ply would be that of a smaller
+    # machine.
     if args.engine and args.threads > 0:
         for name in ("games", "arena", "fp16_games"):
             if getattr(args, name) < args.threads:
@@ -1112,11 +985,7 @@ def main():
     work = tempfile.mkdtemp(prefix="dama_bench_")
     ckpt = os.path.join(work, "net.pt")
     if args.weights:
-        # The file must be CHECKED here, not found wrong downstream. If it is not
-        # a valid network the worker processes fail one by one and the benchmark
-        # only says "no game completed: configuration to be reviewed" -- true but
-        # useless, because it sends one looking for the problem everywhere except
-        # in the file just given.
+        # The file is CHECKED here, before the worker processes load it.
         if not os.path.exists(args.weights):
             raise SystemExit(f"  weights file does not exist: {args.weights}")
         try:
@@ -1132,13 +1001,8 @@ def main():
         shutil.copyfile(args.weights, ckpt)
         print(f"  starting network: {args.weights}\n")
     else:
-        # The fallback network is seeded. Without it, every launch of the
-        # benchmark created a different one: the games changed, their LENGTH
-        # changed and with it the cost per ply -- shorter games end with more
-        # pieces on the board, hence more moves to evaluate at every node. Two
-        # runs of the same command could then reach different conclusions on
-        # which batching pays. A benchmark that cannot be repeated does not
-        # measure, it probes.
+        # The fallback network is seeded, so that two launches play the same
+        # games.
         torch.manual_seed(args.seed)
         torch.save(PolicyValueNet(**net_kwargs).state_dict(), ckpt)
     try:
@@ -1168,14 +1032,12 @@ def main():
             m.update(measure_alphabeta(args, net_kwargs, ckpt))
         cycle = estimate(args, m)
         print()
-        # A single copyable line: without it, a screenful to interpret comes back.
+        # A single copyable line.
         _rule("=")
         print("  LINE TO SEND BACK TO WHOEVER ASKED FOR THE MEASUREMENT")
         _rule("=")
-        # With the compiled engine the number that matters is the THREADS, not the
-        # processes of the Python pool -- which in that case does not exist.
-        # Reporting the wrong value in a line made to be copied is worse than
-        # saying nothing.
+        # With the compiled engine the line gives the THREADS, not the processes of
+        # the Python pool.
         how_many = (f"threads={args.threads}" if args.engine else f"workers={args.workers}")
         incomplete = " | NO training" if m.get("t_sample", 0) <= 0 else ""
         print(f"  device={args.device} {how_many} sims={args.sims} "

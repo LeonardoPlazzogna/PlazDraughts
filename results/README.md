@@ -55,12 +55,9 @@ measured, not zeros: 4 and 16 leaves have no speed measurement on the
 production machine, and 4 leaves has no distinct Elo value because it is
 indistinguishable from 8.
 
-**`runA_fixed_depth.csv`** — the depth-8 column has been **complete since
-2026-09-02**: during the run it had a single point, because that measurement
-costs many times the others and ran on a longer cadence, and it was completed by
-replaying the frozen generations. Mind the uneven resolution: depths 4 and 6
-have 60 games per point, depth 8 has 30. Cycle 60 is now 0.983 over 30 games,
-no longer 0.975 over 20.
+**`runA_fixed_depth.csv`** — the depth-8 column comes from replaying the frozen
+generations after the run (that measurement costs many times the others). Mind
+the uneven resolution: depths 4 and 6 have 60 games per point, depth 8 has 30.
 
 **`runA_arena.csv`** — `promoted` is 1 or 0. For the figure it is worth telling
 the points apart with two symbols and drawing the parity line at 0.5: the
@@ -70,9 +67,11 @@ cluster just above that line is the result.
 
 The games of the run A and run B champions against Kingsrow Italian 1.19e,
 deliberately weakened (0.01 s per move, no opening book, 1 MB hash table): 50
-games each, alternating colors, 800 simulations per move on our side (§4.1).
+games each, alternating colors, 800 simulations per move on the champion's side
+(§4.1).
 Written by `tools/kingsrow.py --save`, read back by `tools/read_games.py` and
-`tools/quiet_material.py`. Squares are numbered 1..32 as in `play.py`.
+`tools/quiet_material.py`. Squares are numbered 1..32 as the Italian federation
+numbers them, as in `play.py` (see the main README, "Square numbers").
 
 ## `learning_curve/`
 

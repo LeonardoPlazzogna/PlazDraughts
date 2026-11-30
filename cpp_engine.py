@@ -1,19 +1,16 @@
 """
 Bridge between the Python conductor and the C++ self-play engine (engine_c/).
 
-The C++ engine plays games much faster (compiled move generation, MCTS and
-encoding, threads instead of processes, large inference batches without IPC),
-but it does NOT train: it replaces only the self-play and arena games. Training
-and the promotion decision stay in PyTorch/Python, unchanged.
+The C++ engine plays the self-play and arena games (compiled move generation,
+MCTS and encoding, threads, large inference batches); training and the
+promotion decision stay in PyTorch/Python.
 
 Per-cycle flow, when the engine is enabled:
     champion (state_dict) -> TorchScript -> dama_engine (N threads, GPU)
         -> binary dataset -> cpp_dataset.load_dataset() -> replay buffer
 
 The C++ search hyperparameters (c_puct 1.5, temp_moves 12, Dirichlet 1.5/0.25,
-max_plies 300) are the same as in the Python self-play: the two paths produce
-samples with the SAME exploration, so the buffer stays homogeneous even when
-they alternate.
+max_plies 300) are the same as in the Python self-play.
 """
 from __future__ import annotations
 import os
@@ -33,10 +30,9 @@ class CppEngineError(RuntimeError):
 def export_jit(net, out_path: str, in_planes: int) -> str:
     """Saves `net` as TorchScript in the format the C++ engine loads.
 
-    It is traced and frozen on CPU: the C++ backend loads the model on the
-    requested device (libtorch_backend.hpp), so there is no need to export one
-    version per device. The freeze folds BatchNorm into the convolutions, as the
-    Python evaluator does.
+    It is traced and frozen on CPU; the C++ backend loads the model on the
+    requested device (libtorch_backend.hpp). The freeze folds BatchNorm into the
+    convolutions, as the Python evaluator does.
     """
     was_training = net.training
     net.eval()
@@ -63,28 +59,21 @@ def selfplay(engine_bin: str, net, *, n_games: int, n_sims: int, n_threads: int,
     (X, pi, mask, z).
 
     `net=None` runs the engine WITHOUT a network (the engine's internal fake
-    backend): the samples have no playing value, it only validates the pipeline
-    -- invocation, dataset format, reading back -- on a machine without
-    LibTorch.
+    backend): the samples have no playing value; it checks the pipeline
+    (invocation, dataset format, reading back) on a machine without LibTorch.
 
-    Raises CppEngineError if the engine fails, so the caller can decide to fall
-    back on the Python path instead of stopping the run.
+    Raises CppEngineError if the engine fails, so the caller can fall back on the
+    Python path.
     """
     if not os.path.exists(engine_bin):
         raise CppEngineError(f"executable not found: {engine_bin}")
-    # On Windows a RELATIVE path passes the check above but cannot be started:
-    # CreateProcess does not resolve it the way os.path does, and the error
-    # that comes back ("file not found") contradicts the check just passed.
-    # Verified: with the absolute path the same executable starts. It is
-    # normalized here, once, for every caller.
+    # On Windows CreateProcess does not resolve a RELATIVE path the way os.path
+    # does: the path is made absolute here, for every caller.
     engine_bin = os.path.abspath(engine_bin)
 
-    # If we create the folder, we must remove it. A caller that passes one owns
-    # it and manages it: the conductor reuses its own for the whole run, and
-    # deleting it under its feet would throw away the exported model that the
-    # arena reuses between blocks. Without this distinction every call without
-    # workdir leaves behind a folder with the exported models inside, and they
-    # pile up quickly.
+    # A folder created here is removed here; a folder passed by the caller is the
+    # caller's (the conductor reuses its own for the whole run, with the exported
+    # model the arena reuses between blocks).
     owned = workdir is None
     tmpdir = workdir or tempfile.mkdtemp(prefix="dama_cpp_")
     os.makedirs(tmpdir, exist_ok=True)
@@ -105,27 +94,16 @@ def selfplay(engine_bin: str, net, *, n_games: int, n_sims: int, n_threads: int,
                "--seed", str(seed),
                "--c-puct", str(c_puct),
                "--out", out_path]
-        # Only if different from 1: an engine built before the option existed
-        # keeps working as long as the discount stays off, instead of dying with
-        # "unknown option" on a configuration that does not use it.
+        # Passed only when different from 1.
         if value_discount != 1.0:
             cmd += ["--value-discount", str(value_discount)]
         if fp16:
             cmd.append("--fp16")
 
         try:
-            # An explicit encoding, and it is not pedantry. With text=True alone,
-            # Python decodes with the LOCALE encoding: cp1252 on Windows, ASCII if
-            # the locale is "C". A single byte outside that repertoire -- an
-            # accent in a message, or garbage from a dying process -- and
-            # decoding fails.
-            #
-            # And it fails in the worst way: the exception is raised in the
-            # THREAD that reads the pipe, so subprocess.run does NOT propagate it
-            # and returns with stdout set to None. The code below would carry on
-            # as if the engine had said nothing, and the error would show up
-            # later, disguised and far from its cause. Verified: it really
-            # happens.
+            # An explicit encoding: with text=True alone, Python decodes with the
+            # LOCALE encoding, and a byte outside it makes the reading thread fail
+            # while subprocess.run returns with stdout set to None.
             proc = subprocess.run(cmd, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace",
                                   timeout=timeout)
@@ -148,13 +126,8 @@ def selfplay(engine_bin: str, net, *, n_games: int, n_sims: int, n_threads: int,
             pass
         return samples, proc.stdout
     finally:
-        # The folder we created goes away IN ANY CASE, even if the engine failed
-        # -- and it is exactly when it fails that one goes looking at what is
-        # left on disk. With the cleanup only on the success path, EMPTY folders
-        # remained: created, then abandoned by an exception raised before
-        # anything was written. The CALLER's folder is not touched: the
-        # conductor keeps there the exported model that the arena reuses
-        # between blocks.
+        # A folder created here goes away in any case, even if the engine
+        # failed; the CALLER's folder is not touched.
         if owned:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -162,10 +135,8 @@ def selfplay(engine_bin: str, net, *, n_games: int, n_sims: int, n_threads: int,
 def parse_stats(engine_stdout: str) -> dict:
     """Extracts the "STATS key=value ..." line printed by the engine.
 
-    It is how the C++ path fills the same metrics.csv columns that the Python
-    path fills on its own: without it, when switching to the C++ engine the
-    diagnostic metrics would disappear from the CSV exactly in the fastest
-    configuration, i.e. the one used for the real run.
+    It fills the same metrics.csv columns that the Python path fills on its
+    own.
     """
     for line in engine_stdout.splitlines():
         if not line.startswith("STATS "):
@@ -187,11 +158,8 @@ def parse_hub_batches(engine_stdout: str) -> list[float]:
     """Mean size of the batches sent to the network, one value per hub.
 
     Self-play has a single hub; the arena has TWO, because the two networks
-    differ and cannot share a batch. It is the number that decides how well the
-    card is used: the larger the batch, the fewer passes and the more useful work
-    per pass. It is for tuning, not for the run.
-
-    Returns an empty list with engines built before the figure existed.
+    differ and cannot share a batch. Returns an empty list if the engine does not
+    print the figure.
     """
     out = []
     for line in engine_stdout.splitlines():
@@ -210,10 +178,8 @@ def parse_hub_batches(engine_stdout: str) -> list[float]:
 def parse_arena_distinct(engine_stdout: str) -> int | None:
     """Number of games with a distinct move sequence, if the engine reports it.
 
-    It is the sample size that really counts: two identical games carry the
-    information of one, so a confidence interval computed on the number of games
-    played would be narrower than it really is. Returns None with engines built
-    before this figure existed.
+    Two identical games carry the information of one. Returns None if the
+    engine does not print the figure.
     """
     for line in engine_stdout.splitlines():
         if line.startswith("ARENA_SCORE "):
@@ -240,24 +206,18 @@ def arena(engine_bin: str, net_a, net_b, *, n_games: int, n_sims: int,
     [0,1] (1 = A always wins), A's (wins, draws, losses) and the engine's stdout.
 
     As for `selfplay`, `net_a=net_b=None` runs the engine with the fake backend:
-    it validates the connection without LibTorch. Raises CppEngineError on
+    it checks the connection without LibTorch. Raises CppEngineError on
     problems, so the caller can fall back on the Python arena.
     """
     if not os.path.exists(engine_bin):
         raise CppEngineError(f"executable not found: {engine_bin}")
-    # On Windows a RELATIVE path passes the check above but cannot be started:
-    # CreateProcess does not resolve it the way os.path does, and the error
-    # that comes back ("file not found") contradicts the check just passed.
-    # Verified: with the absolute path the same executable starts. It is
-    # normalized here, once, for every caller.
+    # On Windows CreateProcess does not resolve a RELATIVE path the way os.path
+    # does: the path is made absolute here, for every caller.
     engine_bin = os.path.abspath(engine_bin)
 
-    # If we create the folder, we must remove it. A caller that passes one owns
-    # it and manages it: the conductor reuses its own for the whole run, and
-    # deleting it under its feet would throw away the exported model that the
-    # arena reuses between blocks. Without this distinction every call without
-    # workdir leaves behind a folder with the exported models inside, and they
-    # pile up quickly.
+    # A folder created here is removed here; a folder passed by the caller is the
+    # caller's (the conductor reuses its own for the whole run, with the exported
+    # model the arena reuses between blocks).
     owned = workdir is None
     tmpdir = workdir or tempfile.mkdtemp(prefix="dama_cpp_")
     os.makedirs(tmpdir, exist_ok=True)
@@ -268,11 +228,8 @@ def arena(engine_bin: str, net_a, net_b, *, n_games: int, n_sims: int,
             jit_a = os.path.join(tmpdir, "arena_a.pt")
             jit_b = os.path.join(tmpdir, "arena_b.pt")
             # REUSE if the models were already exported and the networks have
-            # not changed. The sequential-test arena calls this function once per
-            # BLOCK, several times per cycle, and the two networks stay the same
-            # for the whole match: exporting them again every time means paying
-            # for the TorchScript trace once per block instead of once per
-            # match.
+            # not changed: the sequential-test arena calls this function once per
+            # BLOCK, with the same two networks for the whole match.
             if not reuse_jit or not (os.path.exists(jit_a) and os.path.exists(jit_b)):
                 export_jit(net_a, jit_a, in_planes)
                 export_jit(net_b, jit_b, in_planes)
@@ -285,38 +242,29 @@ def arena(engine_bin: str, net_a, net_b, *, n_games: int, n_sims: int,
                 "--max-batch", str(max_batch),
                 "--seed", str(seed),
                 "--c-puct", str(c_puct)]
-        # Different exploration for side B: it measures the SEARCH instead of
-        # the network -- the very same network on both sides and two different
-        # c_puct values, so whoever wins has the better search. None = same value
-        # as A, the normal case of the promotion arena.
+        # Different exploration for side B: with the very same network on both
+        # sides, whoever wins has the better search. None = same value as A, as in
+        # the promotion arena.
         if c_puct_b is not None:
             cmd += ["--c-puct-b", str(c_puct_b)]
-        # Different simulations for side B: it answers the budget question --
-        # whether the extra search is worth the games it costs. None = same as A.
+        # Different simulations for side B. None = same as A.
         if n_sims_b is not None:
             cmd += ["--n-sims-b", str(n_sims_b)]
 
-        # Different leaf batching between the two sides: with the same network it
-        # is the only way to know whether more batching makes the search worse.
+        # Different leaf batching between the two sides.
         if mcts_batch_b is not None:
             cmd += ["--mcts-batch-b", str(mcts_batch_b)]
-        # Sampled opening plies. It matters more than it seems: without
-        # Dirichlet noise and with deterministic networks, two games that share
-        # the opening are THE SAME GAME. The distinct games are at most as many
-        # as the distinct openings, and a confidence interval computed on the
-        # number of games played -- instead of the really different ones -- is
-        # too narrow. None = the engine default (4); the conductor passes
-        # DAMA_ARENA_TEMP_PLIES (10 by default), and calibrating the search,
-        # where the two networks are identical, needs it raised.
+        # Sampled opening plies: without Dirichlet noise and with deterministic
+        # networks, two games that share the opening are THE SAME GAME. None = the
+        # engine default (4); the conductor passes DAMA_ARENA_TEMP_PLIES (10 by
+        # default).
         if temp_plies is not None:
             cmd += ["--temp-plies", str(temp_plies)]
         if fp16:
             cmd.append("--fp16")
 
         try:
-            # explicit encoding: see the longer note in selfplay(). In short,
-            # without it a byte that cannot be decoded in the locale encoding
-            # silently loses ALL of the arena output, ARENA_SCORE included.
+            # explicit encoding, as in selfplay().
             proc = subprocess.run(cmd, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired as e:
@@ -328,9 +276,8 @@ def arena(engine_bin: str, net_a, net_b, *, n_games: int, n_sims: int,
                 f"command: {' '.join(cmd)}\n"
                 f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
 
-        # The engine prints a dedicated "ARENA_SCORE <value>" line: that one is
-        # parsed and not the last line, so any extra messages from the engine do
-        # not move the result.
+        # The engine prints a dedicated "ARENA_SCORE <value>" line, parsed
+        # wherever it is.
         score, wdl = None, None
         for line in proc.stdout.splitlines():
             if line.startswith("ARENA_SCORE "):
@@ -349,19 +296,12 @@ def arena(engine_bin: str, net_a, net_b, *, n_games: int, n_sims: int,
         if not (0.0 <= score <= 1.0):
             raise CppEngineError(f"arena score outside [0,1]: {score}")
         if wdl is None:
-            # older engine without counts: they are rebuilt from the score. A
-            # coarse approximation (no draws), but the caller does not break; the
-            # SPRT will only be more conservative than needed.
+            # no counts printed: they are rebuilt from the score (no draws).
             w = int(round(score * n_games))
             wdl = (w, 0, n_games - w)
         return score, wdl, proc.stdout
     finally:
-        # The folder we created goes away IN ANY CASE, even if the engine failed
-        # -- and it is exactly when it fails that one goes looking at what is
-        # left on disk. With the cleanup only on the success path, EMPTY folders
-        # remained: created, then abandoned by an exception raised before
-        # anything was written. The CALLER's folder is not touched: the
-        # conductor keeps there the exported model that the arena reuses
-        # between blocks.
+        # A folder created here goes away in any case, even if the engine
+        # failed; the CALLER's folder is not touched.
         if owned:
             shutil.rmtree(tmpdir, ignore_errors=True)

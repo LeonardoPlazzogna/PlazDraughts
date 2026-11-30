@@ -1,13 +1,10 @@
 /**
  * Running a trained network in the page, through ONNX Runtime Web.
  *
- * This is the only file that knows the network is ONNX and that it runs in
- * WebAssembly. The search asks an evaluator for priors and a value; what
- * produces them stays here, so the rest of the engine is testable without a
- * model and works unchanged if the runtime is ever swapped.
- *
- * The runtime is the copy in web/vendor/, not a CDN, and the model files are
- * the ones tools/export_onnx.py wrote after checking them against PyTorch.
+ * The only file that knows the network is ONNX run in WebAssembly: the search
+ * asks an evaluator for priors and a value. The runtime is the copy in
+ * web/vendor/; the model files are written by tools/export_onnx.py, which
+ * checks them against PyTorch.
  */
 import { encode, IN_PLANES } from "./encoder.js";
 import { NetEvaluator } from "./evaluators.js";
@@ -17,16 +14,10 @@ const PLANE_VALUES = IN_PLANES * 64;
 let ortPromise = null;
 
 /**
- * The runtime, loaded once.
- *
- * The ES-module build is used, not the classic script: a module can be imported
- * from a page AND from a module worker, and the search has to run in a worker
- * or the board freezes while the engine thinks.
- *
- * Paths are resolved against THIS file, not against the page. `wasmPaths` in
- * particular must end up absolute: a relative one is resolved against the
- * runtime's own script, so "./vendor/" becomes "vendor/vendor/" and the only
- * thing the runtime then says is "no available backend found".
+ * The runtime, loaded once: the ES-module build, which a page and a module
+ * worker can both import. Paths are resolved against this file, not the page;
+ * `wasmPaths` must be absolute, since a relative one is resolved against the
+ * runtime's own script.
  */
 export function loadRuntime(vendorPath = "../vendor/") {
   if (ortPromise) return ortPromise;
@@ -34,8 +25,8 @@ export function loadRuntime(vendorPath = "../vendor/") {
   ortPromise = import(new URL("ort.wasm.min.mjs", base).href).then((mod) => {
     const ort = mod.default ?? mod;
     ort.env.wasm.wasmPaths = base.href;
-    // One thread: SharedArrayBuffer needs cross-origin isolation, and GitHub
-    // Pages cannot send those headers. Asking for more only earns a warning.
+    // One thread: more would need cross-origin isolation (SharedArrayBuffer),
+    // which GitHub Pages does not provide.
     ort.env.wasm.numThreads = 1;
     ort.env.logLevel = "error";
     return ort;

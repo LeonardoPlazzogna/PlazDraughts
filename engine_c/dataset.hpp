@@ -13,9 +13,7 @@
 //       mask  policy_size  float32
 //       z     1            float32
 //
-// Deliberately trivial: no compression, no dependencies. Training stays in
-// PyTorch/Python, so the only contract to honor is "numpy must read it back
-// without surprises" -- checked by tests/test_cpp_dataset.py.
+// No compression, no dependencies; tests/test_cpp_dataset.py reads it back.
 #pragma once
 #include "selfplay.hpp"
 #include <cstdio>
@@ -31,8 +29,7 @@ inline bool write_dataset(const std::string& path,
     for (const auto& g : games)
         for (const auto& s : g.samples) all.push_back(&s);
 
-    // ATOMIC write: first to a temporary file, then a rename. So an interrupted
-    // process never leaves a truncated dataset that training would try to read.
+    // ATOMIC write: first to a temporary file, then a rename.
     std::string tmp = path + ".tmp";
     FILE* f = std::fopen(tmp.c_str(), "wb");
     if (!f) return false;

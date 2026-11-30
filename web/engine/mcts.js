@@ -1,6 +1,6 @@
 /**
  * AlphaZero MCTS for the browser: a FLAT tree with cached positions and leaf
- * batching. Port of mcts.py, including the two decisions that make it fast.
+ * batching. Port of mcts.py.
  *
  * NO NODE OBJECTS. The tree is a set of parallel arrays indexed by node id
  * (P, N, W, expanded, pos, term, children), and every node caches its own
@@ -8,12 +8,8 @@
  * once per edge instead of once per simulation, and a `play` copies the board.
  *
  * LEAF BATCHING with a virtual loss: a wave of `batchSize` simulations collects
- * that many leaves, and the network sees them in ONE call. Do not expect much
- * from it here: measured in the browser, a batch of eight saved under a tenth
- * of the cost per position, because the forward pass dominates and the call
- * itself is cheap. It is kept because it costs nothing and because the search
- * is then the same shape as the Python one, which is what the parity test
- * compares.
+ * that many leaves, and the network sees them in ONE call, as in the Python
+ * search the parity test compares it with.
  *
  * run() returns the root's children as a list of {move, N, Q}: the visit counts
  * are what the caller should play by, not the raw priors.
@@ -33,9 +29,7 @@ export function mulberry32(seed) {
 /** Gamma(alpha, 1) by Marsaglia-Tsang, the piece a Dirichlet draw is built from. */
 function gamma(rand, alpha) {
   if (alpha < 1) {
-    // Boost: Gamma(a) = Gamma(a+1) * U^(1/a), the standard way to keep alpha < 1
-    // from degenerating. The default (1.5) never comes down this branch; a
-    // caller asking for sharper noise would.
+    // Boost: Gamma(a) = Gamma(a+1) * U^(1/a), for alpha < 1.
     return gamma(rand, alpha + 1) * Math.pow(rand() || Number.MIN_VALUE, 1 / alpha);
   }
   const d = alpha - 1 / 3;
@@ -79,8 +73,8 @@ export class MCTS {
 
   /**
    * Searches from `rootPos` and returns [{move, N, Q}], most visited first.
-   * `addNoise` mixes Dirichlet noise into the root priors: it belongs to
-   * self-play, not to a game against a person, so it defaults to off here.
+   * `addNoise` mixes Dirichlet noise into the root priors (self-play); off by
+   * default.
    */
   async run(rootPos, { addNoise = false } = {}) {
     this.P = [1.0]; this.N = [0.0]; this.W = [0.0];
@@ -90,8 +84,8 @@ export class MCTS {
     this.cids = [null];
     this.cmoves = [null];
     // key(position) -> {priors, value}. The key is the board plus the side to
-    // move and ignores the no-progress counter, exactly as the other two
-    // implementations do, so a transposition reuses the first evaluation.
+    // move and ignores the no-progress counter, as in the Python and C++
+    // engines, so a transposition reuses the first evaluation.
     this.evalCache = new Map();
 
     const [{ priors }] = await this.evaluator.evaluateBatch([rootPos]);

@@ -4,10 +4,8 @@ leaf batching.
 
 No `Node` object per node: the tree is a set of PARALLEL LISTS indexed by node
 id (P, N, W, expanded, pos, term, children), and EVERY node CACHES its own
-position. The descent therefore does NOT re-run `pos.play` at every simulation
-(that was the dominant cost: copying the board): each `play` happens once per
-edge, on the first visit. It also avoids allocating an object and a children
-dict per node.
+position. The descent does NOT re-run `pos.play` at every simulation: each
+`play` happens once per edge, on the first visit.
 
 Leaf batching with virtual loss: one network evaluation per "wave" of
 `batch_size` simulations.

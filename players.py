@@ -3,12 +3,9 @@ FIXED-strength opponents, to measure the champion's strength over time. They
 use neither the network nor the MCTS: they pick the move directly -> stable,
 fast and reproducible baselines.
 
-  RandomPlayer    : a random legal move. The minimum baseline (the win rate
-                    reaches ~100% as soon as the network learns anything:
-                    useful at the start).
+  RandomPlayer    : a random legal move.
   GreedyPlayer    : 1 ply of material + "don't give pieces away" (subtracts the
-                    opponent's best immediate recapture). Weak but not trivial:
-                    it stays informative longer than random.
+                    opponent's best immediate recapture).
   AlphaBetaPlayer : fixed-depth alpha-beta search, a ladder of increasing and
                     reproducible strength.
 """
@@ -37,34 +34,15 @@ class AlphaBetaPlayer:
     """FIXED-depth alpha-beta search: a ladder of opponents of increasing and
     reproducible strength.
 
-    Why it is needed. Chess has engines with a calibrated Elo to use as
-    absolute anchors; Italian draughts does not. Not for lack of engines:
-    Ed Gilbert's Kingsrow has a free Italian version, with a neural network and
-    complete endgame databases up to ten pieces, and Martin Fierz's
-    CheckerBoard hosts two more, Dama and Saltare. What is missing is the
-    LADDER: none of them has a calibrated Elo, and they run as Windows DLLs
-    inside a graphical interface.
+    In-process, with no dependencies, deterministic, and with a strength that
+    grows with the depth. The external check is Kingsrow (tools/kingsrow.py).
 
-    Fixed depths therefore remain the working anchor: in-process, with no
-    dependencies, identical on every operating system, deterministic and with
-    a strength that grows monotonically, so the rungs stay stable for the
-    whole run. Kingsrow serves once, as the external check of where the
-    champion really stands rather than of how it changes (tools/kingsrow.py
-    drives its DLL directly).
-
-    Compared with GreedyPlayer (in essence 1 ply of material) the useful
-    measurement window is much longer: the champion keeps improving well after
-    it has saturated greedy.
-
-    The evaluation is deliberately simple and stated: material (king = 3),
-    which accounts for almost everything, plus a small advancement term that
-    encourages pushing towards promotion. It is not a strong engine and does
-    not try to be: it must be STABLE, not good.
+    The evaluation: material (king = 3) plus a small advancement term for the
+    men.
     """
 
-    # Cap on the transposition table: beyond it the table is cleared. It only
-    # keeps memory from growing without bound in a long game; the contents can
-    # be regenerated, so clearing does not affect correctness.
+    # Cap on the transposition table: beyond it the table is cleared, which
+    # bounds memory and does not affect correctness.
     TT_MAX = 400_000
 
     def __init__(self, depth: int = 3, use_tt: bool = True):
@@ -72,9 +50,7 @@ class AlphaBetaPlayer:
         self.name = f"ab{depth}"
         self.use_tt = use_tt          # False: only for the correctness tests
         # Transposition table: (board, side to move, depth) -> (value,
-        # bound_type, best_move). Positions repeat a lot in the tree (different
-        # move orders reach the same position), so storing them avoids
-        # searching them again from scratch.
+        # bound_type, best_move).
         self._tt: dict = {}
 
     # positional value: material + advancement of the men
@@ -98,13 +74,8 @@ class AlphaBetaPlayer:
 
     @staticmethod
     def _order(moves):
-        """Promising moves first: the more alpha-beta prunes, the fewer nodes
-        it visits.
-
-        With mandatory captures, when captures exist the legal moves are
-        already filtered by capture priority and look alike; ordering matters
-        mostly for quiet moves, where moves that promote come first (they
-        change the material, hence the evaluation)."""
+        """Promising moves first, for earlier cutoffs: moves that promote come
+        first."""
         return sorted(moves, key=lambda m: (m.promotes, len(m.captured)),
                       reverse=True)
 
@@ -135,18 +106,13 @@ class AlphaBetaPlayer:
         if not moves:
             return -1000.0                       # the side that cannot move has lost
         if depth <= 0:
-            # QUIESCENCE. Stopping with a mandatory capture pending distorts
-            # the evaluation: the piece just lost would be counted without
-            # seeing the recapture. Measured: without this, depth 2 LOSES to
-            # greedy (0.40), because greedy does subtract the best immediate
-            # recapture and is therefore less short-sighted. With the extension
-            # the ladder is monotonic again.
+            # QUIESCENCE: with a mandatory capture pending, the search goes on
+            # so that the recapture is seen.
             if ext >= self.MAX_EXT or not moves[0].is_capture:
                 return self._evaluate(pos.board, color)
             ext += 1                             # noisy position: keep going
         # The best move found by an earlier search of this same position is
-        # tried first: if it is still good, the cutoff happens at once and the
-        # remaining branches are not even explored.
+        # tried first.
         ordered = self._order(moves)
         if tt_move is not None:
             for i, m in enumerate(ordered):
@@ -166,9 +132,7 @@ class AlphaBetaPlayer:
                 break                            # cutoff
 
         # --- storage, with the BOUND TYPE ----------------------------------
-        # A value produced under a cutoff is not exact: it is a bound. Without
-        # this distinction the table would return wrong values when read back
-        # with a different alpha-beta window.
+        # A value produced under a cutoff is a bound, not an exact value.
         if key is not None:
             if best <= alpha_orig:
                 flag = 2                         # UPPER bound (fail-low)

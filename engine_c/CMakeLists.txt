@@ -14,21 +14,18 @@
 # architecture can be declared by hand:
 #         -DTORCH_CUDA_ARCH_LIST=8.9
 #
-# ON WINDOWS, two differences that cannot be guessed:
+# ON WINDOWS, two differences:
 #   1. the default generator (Visual Studio) is MULTI-CONFIGURATION, so
 #      CMAKE_BUILD_TYPE is IGNORED and the configuration must be given at build
-#      time, not at configure time:
+#      time, not at configure time (otherwise it builds in Debug):
 #         cmake --build build --config Release
-#      Leaving it out builds in Debug: an engine several times slower, with
-#      nothing to flag it;
 #   2. the executable ends up in build\Release\, not in build\.
 #   LibTorch for Windows is needed (the "release" variant, consistent with MSVC)
-#   and a Visual Studio with the C++ tools; MinGW does not work, because the
-#   LibTorch libraries are built with MSVC.
+#   and a Visual Studio with the C++ tools (the LibTorch libraries are built
+#   with MSVC).
 #
 # The g++ scripts (build.sh, and build.ps1 without LibTorch) need no CMake and
-# build and run every test: they remain the simplest path for everything except
-# the LibTorch backend.
+# build and run every test, for everything except the LibTorch backend.
 cmake_minimum_required(VERSION 3.20)
 project(dama_engine CXX)
 
@@ -47,21 +44,11 @@ target_include_directories(dama_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dama_core INTERFACE Threads::Threads)
 
 if(WITH_LIBTORCH)
-    # CUDA architectures: declared, not left to LibTorch to detect.
-    #
-    # Left alone, the LibTorch configuration tries to DETECT the GPU by
-    # compiling a small CUDA program on the fly. That test project inherits
-    # CMAKE_CXX_STANDARD=20 from here, so it asks for the "CUDA20" dialect, and
-    # any CMake older than CUDA 12 does not know which flags enable it: the
-    # configuration stops with
-    #     Target "cmTC_xxxxx" requires the language dialect "CUDA20"
-    # It really happened, on Ubuntu 22.04 (CMake 3.22) with CUDA 12.4.
-    #
-    # Detection is useless here anyway: this project contains not a single CUDA
-    # file and uses only LibTorch's prebuilt libraries. Saying which
-    # architecture matters is enough for the step to be skipped. nvidia-smi is
-    # asked, with a fallback list if it does not answer (for example when
-    # building on a machine without a GPU).
+    # CUDA architectures: declared, not left to LibTorch to detect. Its detection
+    # compiles a small CUDA program that inherits CMAKE_CXX_STANDARD=20 (the
+    # "CUDA20" dialect, unknown to older CMake versions); the project has no CUDA
+    # file of its own. nvidia-smi is asked, with a fallback list if it does not
+    # answer (for example when building on a machine without a GPU).
     if(NOT DEFINED TORCH_CUDA_ARCH_LIST)
         execute_process(
             COMMAND nvidia-smi --query-gpu=compute_cap --format=csv,noheader
@@ -82,9 +69,7 @@ if(WITH_LIBTORCH)
     endif()
     find_package(Torch REQUIRED)
     # TORCH_CXX_FLAGS carries -D_GLIBCXX_USE_CXX11_ABI=<0|1>, the ABI LibTorch
-    # was built with. Leaving it out is the classic mistake: the build seems to
-    # work and then linking fails with "undefined symbol" on
-    # std::__cxx11::basic_string. It MUST go into the global flags.
+    # was built with: it goes into the global flags.
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
     target_compile_definitions(dama_core INTERFACE WITH_LIBTORCH)
     target_link_libraries(dama_core INTERFACE "${TORCH_LIBRARIES}")
@@ -110,18 +95,10 @@ if(WITH_LIBTORCH)
 
     # WINDOWS: the LibTorch DLLs must be copied NEXT TO the executable.
     #
-    # On Linux the library path is written into the binary (rpath) and the
-    # program starts. On Windows there is no equivalent: the loader looks for
-    # DLLs in the executable's folder and on the PATH, and that is all. Without
-    # this copy the .exe compiles and links without a warning, then at startup
-    # it dies BEFORE main with code 0xc0000135 and no message: no error line, no
-    # trace, just a process that does not start. It is the most unpleasant way
-    # to discover a build problem, and also the most common one with LibTorch on
-    # Windows.
-    #
-    # copy_if_different, not copy: these are a few gigabytes of DLLs, and
-    # copying them again at every build would make every single compilation
-    # unbearable.
+    # On Windows there is no rpath: the loader looks for DLLs in the
+    # executable's folder and on the PATH, and without them the .exe stops
+    # before main with code 0xc0000135. copy_if_different: these are a few
+    # gigabytes of DLLs.
     if(WIN32)
         file(GLOB TORCH_DLLS "${TORCH_INSTALL_PREFIX}/lib/*.dll")
         foreach(exe dama_engine parity_check)

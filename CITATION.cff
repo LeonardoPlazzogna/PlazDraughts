@@ -6,9 +6,10 @@ abstract: >-
   policy-value network and Monte Carlo Tree Search, with a C++20 engine for
   batched multi-threaded self-play and LibTorch inference, orchestrated in a
   repeated SELF-PLAY -> TRAIN -> ARENA cycle and measured against fixed-depth
-  opponents, frozen generations and an external engine. Implementation studied
-  in a Bachelor's thesis on end-to-end deep reinforcement learning for chess and
-  Italian draughts.
+  opponents, frozen generations and an external engine. It also plays in a
+  browser and as a CheckerBoard engine. Implementation studied in a Bachelor's
+  thesis on end-to-end deep reinforcement learning for chess and Italian
+  draughts.
 type: software
 authors:
   - given-names: Leonardo
@@ -16,8 +17,8 @@ authors:
     orcid: "https://orcid.org/0009-0001-6121-6978"
     affiliation: "Politecnico di Milano"
 repository-code: "https://github.com/LeonardoPlazzogna/PlazDraughts"
+url: "https://leonardoplazzogna.github.io/draughts/"
 license: MIT
-date-released: "2026-09-16"
 keywords:
   - italian draughts
   - checkers

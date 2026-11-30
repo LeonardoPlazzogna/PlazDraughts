@@ -1,6 +1,6 @@
 // Italian draughts game logic in C++ (a faithful port of dama/{board,moves,game}.py).
-// Correct and fast rules with no external dependencies; the MCTS, the batched
-// inference hub and the LibTorch backend are built on top of it.
+// No external dependencies; the MCTS, the batched inference hub and the
+// LibTorch backend are built on top of it.
 #pragma once
 #include <cstdint>
 #include <vector>
@@ -156,12 +156,9 @@ inline void gen_captures(const Board& b, int color, std::vector<Move>& out) {
     }
 }
 
-// true if `color` has at least one capture available (used for the "capture
-// available" plane of the encoder). Faithful port of moves.py:has_capture: it
-// checks a single jump per piece and returns at the first one found -- much
-// cheaper than generating every chain with gen_captures, which would run at
-// every encode(), i.e. at every leaf evaluated by the MCTS (a version based on
-// gen_captures was a real performance regression against the Python reference).
+// true if `color` has at least one capture available (the "capture available"
+// plane of the encoder). Port of moves.py:has_capture: it checks a single jump
+// per piece and returns at the first one found.
 inline bool has_capture(const Board& b, int color) {
     for (int s = 0; s < 64; s++) {
         int8_t piece = b[s];

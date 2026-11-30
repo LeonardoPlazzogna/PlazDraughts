@@ -1,10 +1,8 @@
 // Stress test of the batched inference hub (inference_hub.hpp).
 //
-// It is the most important test of the C++ engine: concurrency is where the
-// bugs live that reading the code does not reveal. It checks three distinct
-// things:
+// It checks three things:
 //
-//  1) SCATTER CORRECTNESS (the classic bug): with many threads submitting
+//  1) SCATTER CORRECTNESS: with many threads submitting
 //     requests of different lengths, each thread must receive EXACTLY the
 //     results computed from ITS OWN input. The fake backend is deterministic,
 //     so each thread can recompute on its own what it should receive: if the
@@ -12,9 +10,8 @@
 //     fail.
 //  2) NO DEADLOCKS: if the hub lost a notification or got stuck, the test would
 //     never finish -- a hang is the symptom.
-//  3) EFFECTIVE BATCHING: it prints the mean batch size. With many threads it
-//     must be > 1, otherwise the hub is not merging anything and would be
-//     useless on a GPU.
+//  3) EFFECTIVE BATCHING: it prints the mean batch size, which with many
+//     threads must be > 1.
 #include "inference_hub.hpp"
 #include "nn_backend.hpp"
 #include <cstdio>

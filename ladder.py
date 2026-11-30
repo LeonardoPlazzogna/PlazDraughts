@@ -1,20 +1,13 @@
 """
 GENERATIONAL strength meter: relative Elo between champions over time.
 
-Why it is needed. The fixed opponents (players.py: random, greedy) are weak: as
-soon as the champion beats them consistently the meter SATURATES and from then
-on returns 1.00 forever, unable to tell a network that keeps improving from one
-that is stuck or getting worse. The arena does not fill the gap: it compares the
-candidate with the CURRENT champion, so it says whether a single step is an
-improvement, not how much progress has been made since the start.
-
-Here a snapshot of the champion is kept every N cycles (a "generation") and the
-current champion plays against the previous generations. The result is an Elo
-curve that never saturates, because the yardstick grows with the player.
+A snapshot of the champion is kept every N cycles (a "generation") and the
+current champion plays against the previous generations, so the yardstick
+grows with the player.
 
 The Elo is RELATIVE: generation 0 is worth 0 by definition. It is not comparable
-with human Elo or with other programs -- it only measures the internal progress
-of this run.
+with human Elo or with other programs: it measures the progress within one
+run.
 """
 from __future__ import annotations
 import json
@@ -72,9 +65,8 @@ class Ladder:
         return self.entries[-1]["elo"] if self.entries else 0.0
 
     def anchors(self, k: int) -> list[dict]:
-        """The last `k` generations, most recent first. They are the most
-        informative anchors: those close in strength give scores far from the
-        extremes, hence more precise Elo estimates."""
+        """The last `k` generations, most recent first: the anchors closest in
+        strength."""
         return list(reversed(self.entries[-k:])) if self.entries else []
 
     def path_of(self, entry: dict) -> str:

@@ -175,8 +175,8 @@ def apply_move(board, move: Move, color: int) -> list[int]:
 
 def has_capture(board, color) -> bool:
     """True if `color` has at least one capture available (captures are
-    mandatory). Checks a single jump per piece: enough for the input plane, and
-    much cheaper than generating every chain."""
+    mandatory). Checks a single jump per piece, which is enough for the input
+    plane."""
     for s in range(N_SQUARES):
         piece = board[s]
         if color_of(piece) != color:

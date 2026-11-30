@@ -5,9 +5,10 @@
  * INPUT: a [7, 8, 8] tensor, flattened in the same order numpy uses
  * (plane*64 + row*8 + col), canonicalized to the side to move: for Black the
  * board is rotated 180 degrees and the colors swapped, so square s becomes
- * 63 - s and the network always sees itself moving up. Planes: 0 our men,
- * 1 our kings, 2 their men, 3 their kings, 4 dark-square mask, 5 capture
- * available, 6 the no-progress counter, normalized.
+ * 63 - s and the network always sees itself moving up. Planes: 0 the side to
+ * move's men, 1 its kings, 2 the opponent's men, 3 the opponent's kings,
+ * 4 dark-square mask, 5 capture available, 6 the no-progress counter,
+ * normalized.
  *
  * ACTION: a move is named by its FIRST step,
  *
@@ -31,9 +32,8 @@ export const PLANE_SIZE = 64;
 
 /**
  * Direction index in the canonical frame, in the same fixed order the Python
- * encoder uses: (-1,-1), (-1,+1), (+1,-1), (+1,+1). The order is not a detail:
- * it is baked into the trained weights, so a different one would silently map
- * every move to the wrong slot.
+ * encoder uses: (-1,-1), (-1,+1), (+1,-1), (+1,+1); the trained weights depend
+ * on it.
  */
 const dirIndex = (dr, dc) => (dr < 0 ? (dc < 0 ? 0 : 1) : (dc < 0 ? 2 : 3));
 
@@ -49,7 +49,7 @@ export function encode(pos) {
     const p = pos.board[s];
     if (p === 0) continue;
     const cs = canonSq(s, flip);
-    const rel = colorOf(p) * turn;               // +1 ours, -1 theirs
+    const rel = colorOf(p) * turn;               // +1 the side to move's, -1 the opponent's
     const king = isKing(p);
     const plane = rel === 1 ? (king ? 1 : 0) : (king ? 3 : 2);
     planes[plane * PLANE_SIZE + cs] = 1.0;
@@ -59,8 +59,7 @@ export function encode(pos) {
   for (let s = 0; s < N_SQUARES; s++) {
     if (((s >> 3) + (s & 7)) % 2 === 1) planes[4 * PLANE_SIZE + s] = 1.0;
   }
-  // Captures are mandatory, so whether one exists changes what every move means:
-  // the plane is broadcast over the whole board, like the counter below.
+  // Whether a capture is available, over the whole board, like the counter below.
   if (hasCapture(pos.board, turn)) planes.fill(1.0, 5 * PLANE_SIZE, 6 * PLANE_SIZE);
   const np = Math.min(pos.noProgress / NO_PROGRESS_DRAW, 1.0);
   planes.fill(np, 6 * PLANE_SIZE, 7 * PLANE_SIZE);
@@ -92,9 +91,8 @@ export function legalActions(pos) {
  *
  * Port of evaluators.priors_from_logits, collisions included: the softmax runs
  * over the DISTINCT indices, so a logit shared by several chains is not counted
- * twice, and the probability of an index is then split evenly among them. The
- * network cannot tell those chains apart, so an even split is the only
- * principled choice -- and the priors still sum to 1.
+ * twice, and the probability of an index is then split evenly among them, so
+ * the priors still sum to 1.
  */
 export function priorsFromLogits(pos, logits) {
   const { moves, indices } = legalActions(pos);

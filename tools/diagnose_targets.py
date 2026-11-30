@@ -13,7 +13,7 @@ calling for opposite remedies:
     already good and more simulations would be wasted: the problem lies in the
     optimization, the capacity or the replay window.
 
-A single quantity tells the two apart, and nothing needs training.
+A single quantity tells the two apart, without training.
 
 THE MEASUREMENT. The policy loss decomposes exactly:
 
@@ -23,9 +23,7 @@ THE MEASUREMENT. The policy loss decomposes exactly:
 The first term is the entropy of the target: it depends only on how undecided
 the search is, and the network can do nothing about it -- it is the floor of the
 loss. The second is the distance between network and search, and it is the only
-part training can reduce. Looking at the total loss mixes the two up, which is
-why a loss that does not go down does not say, on its own, whether there is
-still something to learn.
+part training can reduce.
 
 References, to read the number:
     KL / H(pi) below ~0.05   the network practically is the search: raise the
@@ -73,8 +71,7 @@ NEG = -1e9
 
 @torch.no_grad()
 def main():
-    # A --help that answers: these tools take no arguments, so without this
-    # line they would start computing (see env_help.py).
+    # --help (see env_help.py).
     from env_help import help_if_requested
     help_if_requested(__doc__, __file__)
     ckpt  = os.path.join(WEIGHTS, "champion.pt")
@@ -126,8 +123,7 @@ def main():
         ce  += float(-(pb * logp).sum())
         ent += float(-(pb * torch.log(pb.clamp_min(1e-12))).sum())
         # The move the network would play on its own against the one the search
-        # visited most: the same question as the KL, but in the unit that really
-        # matters at the board, the moves.
+        # visited most: the same question as the KL, in moves.
         agree += int((logp.argmax(dim=1) == pb.argmax(dim=1)).sum())
         n_legal += int((mb > 0).sum())
         v_pred.append(value.squeeze(1).cpu())

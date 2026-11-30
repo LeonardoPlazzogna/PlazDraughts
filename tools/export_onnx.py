@@ -5,21 +5,16 @@ Exports a trained network to ONNX, the format a browser can run.
     python tools/export_onnx.py weights champion.onnx --fp16
     python tools/export_onnx.py results/learning_curve champion.onnx --positions 200
 
-Why a second export format. `engine_c/tools/export_jit.py` produces TorchScript
-for the C++ engine, which links LibTorch; a browser has neither, and runs the
-network through onnxruntime-web instead. Same weights, different container.
+`engine_c/tools/export_jit.py` produces TorchScript for the C++ engine; a
+browser runs the network through onnxruntime-web. Same weights, different
+container.
 
 THE ARCHITECTURE IS READ FROM THE CHECKPOINT, not declared: channels, blocks,
 input planes, the width of the value head and whether the squeeze-and-excitation
-blocks are there all follow from the shapes in the state dict. A published
-checkpoint therefore exports correctly without anyone having to remember with
-which environment variables it was trained -- and a mismatch surfaces as a load
-error here instead of as a network that plays badly later.
+blocks are there all follow from the shapes in the state dict.
 
-THE PARITY CHECK IS THE POINT OF THE TOOL, exactly as for the C++ backend: the
-risk of a second implementation is not slowness, it is a network that plays in a
-subtly different way without anyone noticing. So the exported file is run
-through onnxruntime on REAL positions -- reached by legal play, not random
+THE PARITY CHECK. The exported file is run through onnxruntime on REAL
+positions -- reached by legal play, not random
 tensors -- and compared with PyTorch on three levels:
 
     logits and value   the raw output, where any difference starts
@@ -27,11 +22,9 @@ tensors -- and compared with PyTorch on three levels:
                        illegal moves and the softmax
     chosen move        the only difference a player would ever see
 
-It exits non-zero if the tolerance is exceeded, so it can be used as a check and
-not only as a converter.
+It exits non-zero if the tolerance is exceeded.
 
-Requires `onnx` and `onnxruntime` (not needed to train or to play, hence not in
-requirements.txt):
+Requires `onnx` and `onnxruntime` (not in requirements.txt):
 
     pip install onnx onnxruntime
 """
@@ -53,9 +46,7 @@ from dama.encoder import encode                          # noqa: E402
 from evaluators import priors_from_logits                # noqa: E402
 from model import PolicyValueNet                         # noqa: E402
 
-# Opset 17 is the highest that onnxruntime-web supports across its backends. The
-# network needs nothing exotic -- convolutions, batch norm, a couple of matmuls
-# -- so a newer opset would buy nothing and cut out browsers.
+# Opset 17, the highest that onnxruntime-web supports across its backends.
 DEFAULT_OPSET = 17
 
 
@@ -82,7 +73,7 @@ def load_network(path: str):
     sd = torch.load(path, map_location="cpu", weights_only=True)
     arch = architecture_from_state_dict(sd)
     net = PolicyValueNet(**arch)
-    net.load_state_dict(sd, strict=True)    # strict: a silent mismatch is worse
+    net.load_state_dict(sd, strict=True)
     net.eval()
     return net, arch, path
 
@@ -90,10 +81,8 @@ def load_network(path: str):
 def sample_positions(n: int, seed: int) -> list[Position]:
     """Positions reached by legal play, from the opening to the endgame.
 
-    Random tensors would exercise the arithmetic but not the network's working
-    range: the planes of a real position are almost all zeros and obey the rules
-    of the game. A difference that only shows up on real inputs is precisely the
-    one a parity check on noise would miss.
+    The planes of a real position are almost all zeros and obey the rules of
+    the game.
     """
     rng = random.Random(seed)
     out, pos = [], Position()
@@ -123,8 +112,7 @@ def main():
     args = ap.parse_args()
 
     # Asked for BEFORE reading the weights: torch.onnx.export needs the `onnx`
-    # package to serialize, and without it fails deep inside the exporter with a
-    # traceback that says nothing about what to install.
+    # package to serialize.
     try:
         import onnx           # noqa: F401
     except ImportError:
@@ -137,31 +125,23 @@ def main():
     print(f"  network {arch['channels']}x{arch['n_blocks']}, {arch['in_planes']} planes, "
           f"SE {'on' if arch['use_se'] else 'off'}, {n_params/1e6:.2f} M parameters")
 
-    # WHY THE OLD EXPORTER (dynamo=False). The torch.export-based one, the
-    # default since PyTorch 2.9, writes the weights to a SEPARATE .onnx.data
-    # file: two files to fetch and to keep in step, where a page wants one. It
-    # also refuses to emit the requested opset, silently moving up. The old
-    # path is deprecated and will eventually go: when it does, the sidecar file
-    # has to be shipped next to the model and the loader told about it.
+    # dynamo=False: one .onnx file with the weights inside, at the requested
+    # opset (the torch.export-based exporter writes them to a separate
+    # .onnx.data file).
     #
-    # The two warnings below are expected and covered by the parity check: the
+    # Two warnings are expected and covered by the parity check: the
     # deprecation, and a note that advanced indexing (the gather of the 32 dark
-    # squares) is rebuilt from several ONNX operators and would break on
-    # NEGATIVE indices -- these are constant buffers built from square numbers,
-    # so they never are.
+    # squares) would break on NEGATIVE indices -- these are constant buffers
+    # built from square numbers.
     warnings.filterwarnings("ignore", category=DeprecationWarning,
                             module="torch.onnx")
     warnings.filterwarnings("ignore", message=".*advanced indexing.*")
 
-    # The batch axis stays dynamic: the browser evaluates one position while the
-    # user thinks, and batches of leaves during the search. A fixed batch would
-    # force a separate file per batch size.
+    # The batch axis stays dynamic: the browser evaluates single positions and
+    # batches of leaves.
     example = torch.zeros(4, arch["in_planes"], 8, 8)
     # A COPY is converted, never `net` itself: .half() modifies the module in
-    # place, and .float() afterwards does not bring the lost bits back. The
-    # reference would then be a network already rounded to half precision, and
-    # the check would compare fp16 against fp16 while claiming to measure the
-    # distance from fp32 -- the most flattering possible mistake.
+    # place, and the reference stays in fp32.
     export_net = copy.deepcopy(net).half() if args.fp16 else net
     if args.fp16:
         example = example.half()
@@ -203,10 +183,8 @@ def main():
     d_logits = float(np.max(np.abs(t_logits - o_logits)))
     d_value = float(np.max(np.abs(t_value - o_value)))
 
-    # What the search consumes is not the logits but the priors: illegal moves
-    # masked out, then a softmax over what is left. Two sets of logits that
-    # differ by a hair can still give the same priors -- and it is the priors,
-    # with the value, that decide how the engine plays.
+    # What the search consumes is the priors: illegal moves masked out, then a
+    # softmax over what is left.
     d_priors, changed, margins = 0.0, 0, []
     for i, pos in enumerate(positions):
         pt = priors_from_logits(pos, t_logits[i])
@@ -216,10 +194,8 @@ def main():
         d_priors = max(d_priors, max(abs(pt[m] - on.get(m, 0.0)) for m in pt))
         if max(pt, key=pt.get) != max(on, key=on.get):
             changed += 1
-            # How close the two moves were IN PYTORCH. A move that changes
-            # where the reference itself had a near-tie says the export lost
-            # precision on a coin flip; one that changes where the reference
-            # was decided says the export computes something else.
+            # How close the two moves were IN PYTORCH: a change on a near-tie
+            # is precision, a change on a clear choice is a different computation.
             top2 = sorted(pt.values(), reverse=True)[:2]
             margins.append(top2[0] - top2[1] if len(top2) > 1 else top2[0])
 

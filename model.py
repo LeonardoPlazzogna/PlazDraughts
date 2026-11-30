@@ -2,24 +2,21 @@
 Policy-value network for Italian draughts.
 
   * COMPACT policy head: a flat [B, 256] output (32 dark squares x 8 slots =
-    4 directions x {step, jump}) instead of a from-to head of 64x64 = 4096
-    outputs, about 99% of which are illegal in draughts. A 1x1 conv down to 8
-    channels, reordered into [B, POLICY_SIZE] with index = 8*dark_square +
-    2*direction + mode (the same as dama/encoder.py).
+    4 directions x {step, jump}). A 1x1 conv down to 8 channels, reordered into
+    [B, POLICY_SIZE] with index = 8*dark_square + 2*direction + mode (the same as
+    dama/encoder.py).
   * WDL value head: 3 logits (win/draw/loss) trained with cross-entropy; the
     scalar `value` in [-1, 1] is DERIVED from them (P(win) - P(loss) -
-    contempt * P(draw)), which is better calibrated on draws.
-  * No global average pooling in the value head: 1x1 conv -> flatten -> FC, so
-    the 8x8 spatial structure (advancement, last row) is not collapsed.
-  * Optional squeeze-and-excitation blocks (`use_se`), to cut latency when
-    needed.
+    contempt * P(draw)).
+  * No global average pooling in the value head: 1x1 conv -> flatten -> FC.
+  * Optional squeeze-and-excitation blocks (`use_se`).
 """
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 SLOTS = 8                       # 4 directions x 2 modes (step/jump)
-# The policy covers only the 32 dark (playable) squares -> 32*8 = 256 (not 64*8 = 512).
+# The policy covers only the 32 dark (playable) squares -> 32*8 = 256.
 _DARK_SQUARES = [s for s in range(64) if (s // 8 + s % 8) % 2 == 1]
 POLICY_SIZE = len(_DARK_SQUARES) * SLOTS   # 256
 
@@ -42,8 +39,7 @@ class SqueezeExcitation(nn.Module):
 
 
 class ResidualBlock(nn.Module):
-    """Conv3x3-BN-ReLU-Conv3x3-BN-[SE]-(+x)-ReLU. SE is optional: it can be
-    dropped when batch-1 latency matters."""
+    """Conv3x3-BN-ReLU-Conv3x3-BN-[SE]-(+x)-ReLU. SE is optional."""
     def __init__(self, ch: int, use_se: bool = True):
         super().__init__()
         self.c1 = nn.Conv2d(ch, ch, 3, padding=1, bias=False)
@@ -88,16 +84,12 @@ class PolicyValueNet(nn.Module):
         self.register_buffer("dark_c", torch.tensor([s % 8 for s in _DARK_SQUARES]))
 
         # --- value head -> WDL, WITHOUT global average pooling: 1x1 conv ->
-        #     flatten -> FC, so the 8x8 spatial structure is preserved instead
-        #     of being collapsed into a vector. ---
-        # The head has TWO possible bottlenecks, both configurable:
+        #     flatten -> FC. ---
+        # The head has TWO bottlenecks, both configurable:
         #   v_channels : the 1x1 conv compresses `channels` channels into
         #                v_channels (e.g. 96 -> 16) before the flatten
         #   v_hidden   : the width of the hidden layer before the 3 WDL logits
         #                (defaults to `channels`)
-        # They matter because, with the policy at the entropy floor of its
-        # target, almost all the progress goes through the value head: it is
-        # what separates the moves in PUCT and decides the games.
         v_hidden = channels if v_hidden is None else v_hidden
         self.v_conv = nn.Sequential(
             nn.Conv2d(channels, v_channels, 1, bias=False),

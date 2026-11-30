@@ -1,20 +1,17 @@
 """
 Direct comparison between TWO different networks, with the same search.
 
-It complements calibrate.py, and the difference between the two is the one
-between the two classes of hyperparameters:
+It complements calibrate.py:
 
   * calibrate.py varies a SEARCH parameter with a single network on both sides.
     It answers questions such as "which c_puct plays better" without training
     anything;
 
-  * compare.py pits TWO already trained networks against each other. It is for
-    everything decided during training -- learning rate, weight of the value
-    term, epochs per cycle, width and depth of the network -- because the effect
-    of those parameters exists only after someone has trained with them. The
-    protocol is always the same: two short runs starting from the same champion
-    and differing in a single parameter, then this tool on the two resulting
-    champions.
+  * compare.py pits TWO already trained networks against each other, for the
+    parameters of training -- learning rate, weight of the value term, epochs
+    per cycle, width and depth of the network: two short runs starting from the
+    same champion and differing in a single parameter, then this tool on the two
+    resulting champions.
 
 The search is identical on both sides: what is measured is the difference
 between the networks, not between ways of searching.
@@ -25,18 +22,13 @@ USAGE
 
     DAMA_CMP_GAMES=400   games (default 400)
     DAMA_CMP_SIMS=400    simulations per move
-    DAMA_CMP_TEMP_PLIES=10  opening plies sampled instead of greedy. Without
+    DAMA_CMP_TEMP_PLIES=10  opening plies sampled instead of greedy: without
                          noise and with deterministic networks, two games that
-                         start the same ARE the same game: the distinct games
-                         are at most as many as the distinct openings, and an
-                         interval computed on the number of games played would
-                         be narrower than it really is.
+                         start the same ARE the same game.
     DAMA_CHANNELS/DAMA_BLOCKS/DAMA_USE_SE  architecture of the two networks
                                            (they must share it)
 
-The verdict looks at the confidence INTERVAL, not at the score: 0.53 over 400
-games is indistinguishable from 0.50, and treating it as an improvement is the
-most common way of chasing noise for days.
+The verdict looks at the confidence INTERVAL, not at the score.
 """
 from __future__ import annotations
 import math
@@ -122,8 +114,7 @@ def match_py(net_a, net_b, _wd=None):
 
 
 def main():
-    # A --help that answers: these tools take no arguments, so without this
-    # line they would start computing (see env_help.py).
+    # --help (see env_help.py).
     from env_help import help_if_requested
     help_if_requested(__doc__, __file__)
     if len(sys.argv) < 3:

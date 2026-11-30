@@ -1,19 +1,16 @@
-// Batched inference hub: the piece that makes a GPU worthwhile.
+// Batched inference hub.
 //
 // N self-play threads, each with its own MCTS tree, submit small groups of
 // positions to evaluate (the MCTS leaf batching, ~8 positions). A DISPATCHER
-// thread merges them into one large batch and calls the backend ONCE. So the
-// CPU work (move generation, tree, encoding) scales over the cores and the GPU
-// gets batches large enough to be really used.
+// thread merges them into one large batch and calls the backend ONCE.
 //
 //   thread_1 ... thread_N  --(queue)-->  DISPATCHER  --(1 forward)-->  BACKEND
 //        ^                                   |
 //        +------(response to the requester)--+
 //
-// Compared with the Python version (inference_server.py) there is no IPC here:
-// the threads share memory, so the request is a pointer and the response is a
-// direct write into the caller's buffer. That is why the C++ engine can go far
-// beyond the Python pipeline.
+// Unlike the Python version (inference_server.py) there is no IPC: the threads
+// share memory, so the request is a pointer and the response is a direct write
+// into the caller's buffer.
 //
 // NOTE: the backend is an abstraction (nn_backend.hpp), so ALL of this file
 // compiles and can be tested without LibTorch (see threading_test.cpp).

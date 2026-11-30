@@ -1,0 +1,4 @@
+EXPORTS
+    getmove
+    islegal
+    enginecommand

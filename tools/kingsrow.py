@@ -1,51 +1,31 @@
 r"""
 Bridge to a CheckerBoard engine: the champion plays against Kingsrow.
 
-WHY. The project measures strength in two ways, and neither is absolute: the
-generation ladder says how we change over time, the fixed alpha-beta depths say
-how much better we are than a search we already know. Where we stand against the
-engines that really play Italian draughts, neither says. Kingsrow Italian by Ed
-Gilbert is itself a neural network plus search, with a 1.7-million-position
-opening book and endgame databases up to ten pieces: it is the only external
-reference available.
+Kingsrow Italian by Ed Gilbert is a neural network plus search, with a
+1.7-million-position opening book and endgame databases up to ten pieces.
 
-HOW. CheckerBoard engines are Windows DLLs exposing getmove and islegal. They are
-loaded with ctypes and queried directly, without the graphical interface: a game
-becomes a loop, and twenty games a quarter of an hour instead of a day spent
-transcribing moves by hand.
+CheckerBoard engines are Windows DLLs exposing getmove and islegal. They are
+loaded with ctypes and queried directly, without the graphical interface.
 
-THE DELICATE POINT is the mapping between the two board representations. The API
-documents the format -- integers in an 8x8 matrix, with constants for color and
-rank -- but does NOT say how the coordinates are oriented, nor which 32 squares
-the Italian variant uses, which are the other ones compared with English
-draughts. Getting that orientation wrong does not produce an error: it produces
-normal-looking games between two engines that are looking at two different
-boards.
-
-So the mapping below was not deduced but MEASURED, and it can be measured again
-at any time:
+THE MAPPING between the two board representations: the API documents the
+format -- integers in an 8x8 matrix, with constants for color and rank -- but
+not how the coordinates are oriented, nor which 32 squares the Italian variant
+uses. The mapping below is checked with
 
     python tools/kingsrow.py --validate
 
-compares the whole set of legal moves between the two engines on positions
-reached by random play. At the time of writing: 120 positions out of 120, 24 of
-them with mandatory captures. It is a much stronger check than comparing replies
-alone, because a wrong orientation can get a handful of moves right but not the
-complete set on every position.
-
-Note on the two equivalent conventions: rotating the board by 180 degrees and
-swapping the colors leaves the game identical, so two different orientations give
-the same results. Both pass the validation; one of them is used here.
+which compares the whole set of legal moves between the two engines on
+positions reached by random play. Rotating the board by 180 degrees and
+swapping the colors leaves the game identical, so two orientations pass the
+validation; one of them is used here.
 
 USAGE
     python tools/kingsrow.py --validate                 check the mapping
     python tools/kingsrow.py --games 20 --time 0.1      match against the champion
 
     --weights FOLDER     where champion.pt is
-    --sims N             simulations of our engine (default 800)
-    --time SECONDS       Kingsrow's thinking time: it is its strength knob, and
-                         the parameter to move to find the level at which the
-                         two are equal
+    --sims N             simulations of the champion (default 800)
+    --time SECONDS       Kingsrow's thinking time, its strength knob
     --dll PATH           another CheckerBoard engine (it must be Italian)
     --save FILE          write the games played, move by move
 
@@ -77,7 +57,7 @@ DLL_DEFAULT = r"C:\Program Files\CheckerBoard64\engines\kr_italian64.dll"
 CB_FREE, CB_WHITE, CB_BLACK, CB_MAN, CB_KING = 0, 1, 2, 4, 8
 _RANK = {W_MAN: CB_MAN, W_KING: CB_KING, B_MAN: CB_MAN, B_KING: CB_KING}
 
-# Orientation measured, not assumed: see --validate.
+# Orientation checked by --validate.
 def _to_cb(r: int, c: int) -> tuple[int, int]:
     return (7 - c, r)
 
@@ -107,20 +87,13 @@ class KingsRow:
             raise SystemExit(f"DLL not found: {dll}")
         root = os.path.dirname(os.path.dirname(dll))
         engines = os.path.dirname(dll)
-        # egdb64.dll lives in CheckerBoard's root, not next to the engine:
-        # without adding it to the search path loading fails with a generic
-        # "module not found" that does not say which one.
+        # egdb64.dll lives in CheckerBoard's root, not next to the engine: the
+        # root is added to the search path.
         os.add_dll_directory(root)
         os.add_dll_directory(engines)
         # The opening book (23 MB, 1.7 million positions) is looked for in the
-        # WORKING folder, and not at load time but at first use: stepping in for
-        # a moment is not enough, one has to stay there. Measured trying both --
-        # going back at once, 'about' declares "Not using an opening book" and
-        # one would end up measuring an opponent weaker than the real one, with
-        # no other sign.
-        #
-        # So the caller must have already made its own paths absolute: main()
-        # does, and whoever uses this class from elsewhere is warned.
+        # WORKING folder, at first use: the working folder stays the engine's.
+        # The caller's paths must already be absolute, as main() makes them.
         os.chdir(engines)
         self.d = ctypes.WinDLL(dll)
         self.name = self._command("name")
@@ -165,7 +138,7 @@ class KingsRow:
         return out
 
     def move(self, pos: Position, think_time: float = 0.1):
-        """The move chosen by the engine, translated into one of our Moves."""
+        """The move chosen by the engine, translated into one of this engine's Moves."""
         b = self._board(pos)
         color = CB_WHITE if pos.turn == WHITE else CB_BLACK
         mv = _CBmove()
@@ -183,9 +156,9 @@ class KingsRow:
                  for i in range(min(mv.jumps, 12))
                  if (mv.del_[i].x, mv.del_[i].y) in _FROM_CB}
 
-        # Among our legal moves the matching one is looked for. Start and end
-        # alone are not always enough: two different jump chains can share them,
-        # and then the captured pieces tell them apart.
+        # The matching legal move is looked for. Start and end alone are not
+        # always enough: two different jump chains can share them, and then the
+        # captured pieces tell them apart.
         candidates = [m for m in pos.legal_moves() if m.frm == frm and m.to == to]
         if len(candidates) > 1:
             candidates = [m for m in candidates if set(m.captured) == taken] or candidates
@@ -230,7 +203,7 @@ def validate(kr: KingsRow, n: int = 120, seed: int = 7) -> bool:
 
 # ----------------------------------------------------------------------- match
 def _notation(m) -> str:
-    """The move in dark-square numbers, as in play.py and rules_crosscheck.py."""
+    """The move in dark-square numbers (FID), as in play.py and rules_crosscheck.py."""
     from play import SQUARE_NUMBER
     if m.is_capture:
         s = "x".join(str(SQUARE_NUMBER[p]) for p in m.path)
@@ -245,18 +218,15 @@ def _write_header(f, args, kr) -> None:
     f.write(f"Kingsrow: {args.time}s per move"
             f"{', no book' if args.no_book else ''}"
             f"{f', hash {args.hash}mb' if args.hash else ''}\n")
-    f.write("dark squares numbered 1..32; x = capture, =D = promotion\n\n")
+    f.write("dark squares numbered 1..32 as the FID does (1 = top left, Black's side); x = capture, =D = promotion\n\n")
     f.flush()
 
 
 def _write_game(f, n, we_white, outcome, plies, reason, moves) -> None:
     """One game in plain text, written AS SOON AS it ends.
 
-    The score says how much is lost, the moves say why. It is written at once
-    and the buffer is flushed, instead of accumulating everything in memory and
-    saving at the end: a fifty-game match lasts half an hour, and keeping it all
-    in memory would lose everything on an interruption at the last game. This way
-    the file can be read while the match is being played.
+    It is written at once and the buffer is flushed, so the file can be read
+    while the match is being played.
     """
     f.write("=" * 68 + "\n")
     f.write(f"Game {n}  --  we play {'White' if we_white else 'Black'}"
@@ -264,10 +234,8 @@ def _write_game(f, n, we_white, outcome, plies, reason, moves) -> None:
     f.write("=" * 68 + "\n")
     for i in range(0, len(moves), 2):
         pair = moves[i:i + 2]
-        # The explicit space after the field is NOT redundant: a chain such as
-        # 26x17x10x1=D fills exactly the field width, and without a separator
-        # the two moves stick together into a token nobody can read back. It
-        # really happened, in two games out of fifty.
+        # The explicit space after the field: a chain such as 27x20x11x4=D fills
+        # exactly the field width.
         f.write(f"{i // 2 + 1:3d}. {pair[0]:<16} "
                 f"{pair[1] if len(pair) > 1 else ''}\n")
     f.write("\n")
@@ -340,12 +308,8 @@ def match(kr: KingsRow, args):
     half = 1.96 * math.sqrt(var / max(1, n))
     print(f"\n  {won} won, {drawn} drawn, {lost} lost out of {n}")
     print(f"  score: {score:.3f} [{score - half:.3f}, {score + half:.3f}]")
-    # The Elo formula diverges only at the EXTREMES of the score, not when there
-    # are no wins: four draws out of fifty make 0.040, a perfectly measurable
-    # number. At 0 or 1 the number it would print is only the value it was
-    # clipped to, and passing it off as a measurement would be worse than not
-    # giving it: a whitewash says "beyond the resolution of this test", not
-    # "minus two thousand four hundred".
+    # The Elo formula diverges only at the EXTREMES of the score: at 0 or 1 no
+    # number is printed, only that it is beyond the resolution of the test.
     if score <= 0.0 or score >= 1.0:
         headline = "No point scored" if score <= 0.0 else "No point conceded"
         direction = "BELOW" if score <= 0.0 else "ABOVE"
@@ -362,13 +326,8 @@ def match(kr: KingsRow, args):
 def kingsrow_vs_alphabeta(kr: KingsRow, args):
     """Kingsrow against fixed-depth alpha-beta.
 
-    It is the bridge between the two scales, and it is worth more than it seems.
-    The champion has always been measured against the fixed depths, which
-    however only say "better than a search we know". Finding which depth
-    Kingsrow corresponds to at a given time gives every measurement already made
-    against alpha-beta an external reference -- without needing our champion to
-    win games against Kingsrow, which it has not done so far (it draws some and
-    wins none).
+    It places Kingsrow, at a given time, on the scale of the fixed depths the
+    champion is measured against.
     """
     from players import AlphaBetaPlayer
     opp = AlphaBetaPlayer(depth=args.vs_ab)
@@ -416,11 +375,8 @@ def main():
     ap.add_argument("--games", type=int, default=20)
     ap.add_argument("--temp-plies", type=int, default=10)
     ap.add_argument("--seed", type=int, default=1)
-    # Knobs to BUILD A LADDER of weaker opponents. At the minimum time Kingsrow
-    # is still very strong, and a score of 0.000 is not a measurement: it only
-    # says "far below", without saying how far. Removing the book and reducing
-    # the memory gives lower rungs, and the rung at which points start coming is
-    # the real placement.
+    # Knobs to BUILD A LADDER of weaker opponents: without the book and with
+    # less memory, Kingsrow gives lower rungs.
     ap.add_argument("--no-book", action="store_true",
                     help="turn off the 1.7M-position opening book")
     ap.add_argument("--hash", type=int, default=0, metavar="MB",
@@ -430,10 +386,8 @@ def main():
     ap.add_argument("--save", default=None, metavar="FILE",
                     help="write the games played, move by move")
     args = ap.parse_args()
-    # ALL paths must be resolved here, before building KingsRow: its constructor
-    # moves the working folder inside the engine's installation, which moreover
-    # is not writable without privileges. A relative path left behind fails at
-    # the end of the game, after half an hour of play, the worst moment to notice.
+    # ALL paths are resolved here, before building KingsRow: its constructor
+    # moves the working folder inside the engine's installation.
     args.weights = os.path.abspath(args.weights)
     if args.save:
         args.save = os.path.abspath(args.save)

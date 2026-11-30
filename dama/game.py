@@ -20,22 +20,13 @@ from .moves import generate_legal_moves, apply_move, Move
 # Consecutive plies without a capture or a promotion after which the game is
 # drawn.
 #
-# THIS IS NOT THE OFFICIAL RULE, and that has been checked: see
-# docs/results.md, section 9. The FID rules (Chapter I, art. 10) prescribe 40
-# moves by the counted player, with at least one king per side, on request of a
-# player, and above all they RESET the count at every MAN move by either side --
-# whereas here the count resets only on a capture or a promotion and keeps
-# running while men move.
-#
-# The error always goes the same way: this rule ends games EARLIER than the
-# official one allows. Measured on twelve self-play games with a trained
-# network: 8 ended this way, and in 2 of those (25%) the official count was
-# still at 37 and at 18 out of 40. The tool is tools/draw_rule_check.py.
-#
-# It was not corrected because changing the criterion changes the game: it
-# invalidates the comparison with every run already made, and it would have to
-# change in the same breath in the C++ engine and in the browser port
-# (web/engine/game.js), otherwise the three would play different games.
+# The project's rule, not the FID's (docs/results.md, section 9): the FID rules
+# (Chapter I, art. 10) count 40 moves of the counted player, with at least one
+# king per side, on a player's request, and reset the count at every man move by
+# either side. Here the count resets only on a capture or a promotion, so games
+# end earlier than under the official rule; tools/draw_rule_check.py compares
+# the two. The C++ engine and the browser port (web/engine/game.js) use the same
+# rule.
 NO_PROGRESS_DRAW = 80
 
 
@@ -51,7 +42,7 @@ class Position:
     # --- game interface ---------------------------------------------------
     def legal_moves(self) -> list[Move]:
         # Memoized: is_terminal, result, legal_actions and legal_mask all ask
-        # for the same moves, and the (expensive) generation must run ONCE.
+        # for the same moves.
         if self._legal is None:
             self._legal = generate_legal_moves(self.board, self.turn)
         return self._legal

@@ -3,8 +3,7 @@
 // caches its realized position, leaf batching + virtual loss, and a cache of the
 // evaluations for transpositions within a single search. PUCT with no shuffling
 // of the children, no progressive widening, no subtree reuse between moves, no
-// early stopping: deliberate choices, consistent with a branching factor much
-// smaller than in chess (see chapter 2 of the thesis).
+// early stopping (chapter 2 of the thesis).
 //
 // The tree is written against an abstract IEvaluator interface, so it is fully
 // testable (see UniformEvaluator below and mcts_selfplay_test.cpp) WITHOUT any

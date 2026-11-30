@@ -1,25 +1,14 @@
 r"""
 Play against the champion, or measure its strength against a fixed opponent.
 
-It answers two different questions that are easily confused. The first is
-"does it play sensibly?", and it is qualitative: it is answered by looking at the
-moves, not at numbers -- whether it opens reasonably, sees multiple captures,
-does not give pieces away, knows how to push its men to promotion in the
-endgame. The second is "how strong is it?", and it is quantitative: it is
-answered only by making it play against something reproducible and counting the
-points.
-
-The first mode makes it play against you. The second against fixed-depth
-alpha-beta search, the reproducible anchor for ITALIAN draughts: the well-known
-checkers engines (Chinook, Cake) play English draughts, where a man can capture
-a king and there is no capture-priority rule, and the one with an Italian
-version, Kingsrow, has no calibrated Elo (tools/kingsrow.py uses it as an
-external check).
+The first mode is a game against a person. The second plays against
+fixed-depth alpha-beta search (players.py) and counts the points;
+tools/kingsrow.py measures against Kingsrow.
 
 USAGE
-    python play.py                          you play White, the engine Black
-    python play.py --side black             you play Black
-    python play.py --sims 100               weaker engine (easier to beat)
+    python play.py                          the person White, the engine Black
+    python play.py --side black             the person Black
+    python play.py --sims 100               weaker engine
     python play.py --vs-ab 4 --games 20     measurement: champion vs alpha-beta
 
     --weights FOLDER     where champion.pt is (default: the DAMA_WEIGHTS_DIR
@@ -30,17 +19,15 @@ USAGE
     --ascii              no colors, if the terminal does not render them well
 
 DURING THE GAME type the row number of the move, or:
-    h   the engine suggests what it would play in your place
-    u   take back one of your moves (also undoes the reply)
+    h   the engine suggests a move
+    u   take back the last move and the reply
     s N change the engine's simulations during the game
     q   quit
 
-The dark squares are numbered 1 to 32 and the number stays visible when the
-square is empty, so moves can be read straight off the board. The choice however
-is made by the row number in the list: in Italian draughts capturing is
-mandatory with capture priority, and two different jump chains can start and
-end on the same squares: giving the start and end squares would not be enough to
-tell them apart.
+The dark squares are numbered 1 to 32 as the Italian federation (FID) numbers
+them -- 1 in the top-left corner, on Black's side -- and the number stays
+visible when the square is empty. A move is chosen by its row number in the
+list: two different jump chains can start and end on the same squares.
 """
 from __future__ import annotations
 import argparse
@@ -61,16 +48,19 @@ from players import AlphaBetaPlayer, RandomPlayer, GreedyPlayer
 # --- drawing the board ---------------------------------------------------------
 #
 # The DARK squares are numbered 1 to 32 and the number stays visible when the
-# square is empty: so the board reads itself and moves are written "22 -> 18"
-# instead of with a pair of coordinates. The light squares never come into play
-# in draughts and stay empty.
+# square is empty; moves are written "23 -> 19". The light squares stay empty.
+#
+# The numbers and the board are the federation's (FID, Regolamento Tecnico
+# 2025, 1.1.2.3-1.1.2.4): a dark square at each player's bottom right, and the
+# dark squares numbered from left to right, row by row, from the top-left
+# corner. This program's squares (dama/board.py: row 0 on Black's side, column
+# 0 on the left) are the mirror image of that board, so the board is drawn
+# with the columns reversed.
 SQUARE_NUMBER = {}
-_k = 0
 for _r in range(8):
     for _c in range(8):
         if (_r + _c) % 2 == 1:
-            _k += 1
-            SQUARE_NUMBER[sq(_r, _c)] = _k
+            SQUARE_NUMBER[sq(_r, _c)] = _r * 4 + ((7 - _c) - (_r & 1)) // 2 + 1
 
 BG_DARK     = "\033[48;5;95m"      # dark wood: the squares in play
 BG_LIGHT    = "\033[48;5;180m"     # light wood: always empty
@@ -88,12 +78,9 @@ PLAIN = {W_MAN: "o", W_KING: "O", B_MAN: "x", B_KING: "X"}
 def setup_terminal(force_ascii: bool) -> bool:
     """Prepares the console and says whether to fall back on plain characters.
 
-    Two separate problems, both on Windows only. The first: the console does not
-    interpret ANSI sequences until someone asks for it, and os.system("") does
-    so as a side effect. The second: standard output uses the local code page
-    (cp1252 on Western European systems), which does not have the round symbols
-    -- without noticing it here, the game dies with an encoding exception at the
-    first board drawn.
+    On Windows: os.system("") turns on the console's ANSI sequences, and a
+    standard output in a code page without the round symbols (cp1252) means
+    plain characters.
     """
     if os.name == "nt":
         os.system("")
@@ -113,11 +100,13 @@ def setup_terminal(force_ascii: bool) -> bool:
 
 
 def draw_board(board, last=None, ascii_only=False) -> str:
-    """The board as one looks at it, not as it is serialized.
+    """The board as one looks at it, not as it is serialized: the federation's
+    way round, with the dark square at the bottom right, which means this
+    program's columns reversed (see SQUARE_NUMBER). The column labels are this
+    program's own coordinates, so they read 7 to 0.
 
     `last` is the move just played: its start and end squares are highlighted in
-    green and the captured pieces in red, because in a jump chain working out
-    what just happened by reading two text grids is needlessly tiring.
+    green and the captured pieces in red.
     """
     glyphs = PLAIN if ascii_only else ROUND
     touched = set()
@@ -126,10 +115,11 @@ def draw_board(board, last=None, ascii_only=False) -> str:
         touched = {last.frm, last.to}
         taken = set(last.captured)
 
-    rows = ["    " + "".join(f" {c} " for c in range(8))]
+    columns = range(7, -1, -1)
+    rows = ["    " + "".join(f" {c} " for c in columns)]
     for r in range(8):
         cells = []
-        for c in range(8):
+        for c in columns:
             s = sq(r, c)
             dark = (r + c) % 2 == 1
             p = board[s]
@@ -152,7 +142,7 @@ def draw_board(board, last=None, ascii_only=False) -> str:
             else:
                 cells.append(f"{bg}   {RESET}")
         rows.append(f" {r}  " + "".join(cells) + f"  {r}")
-    rows.append("    " + "".join(f" {c} " for c in range(8)))
+    rows.append("    " + "".join(f" {c} " for c in columns))
     return "\n".join(rows)
 
 
@@ -181,9 +171,8 @@ def load_champion(folder: str, device: str):
 def describe(m) -> str:
     """The move in the dark-square numbers, the same ones printed on the board.
 
-    A jump chain is written in full (12x21x30) because with capture priority two
-    chains can start and end on the same squares along different routes, and
-    then start and end are not enough to tell them apart.
+    A jump chain is written in full (9x18x25): two chains can start and end on
+    the same squares along different routes.
     """
     if m.is_capture:
         s = "x".join(str(SQUARE_NUMBER[p]) for p in m.path)
@@ -258,9 +247,9 @@ def interactive(args):
     glyphs = PLAIN if args.ascii else ROUND
     print(f"\n  You play {'WHITE ' + glyphs[W_MAN] if human == WHITE else 'BLACK ' + glyphs[B_MAN]}."
           f"  The engine thinks {sims} simulations per move.")
-    print("  The dark squares are numbered 1 to 32 and the number stays visible")
-    print("  when the square is empty: moves can be read straight off the")
-    print("  board. Choose by typing the row number in the list.")
+    print("  The dark squares are numbered 1 to 32 as the FID numbers them, and the")
+    print("  number stays visible when the square is empty: moves can be read")
+    print("  straight off the board. Choose by typing the row number in the list.")
 
     while not pos.is_terminal():
         show_board(pos, n, last, args.ascii)
@@ -285,7 +274,7 @@ def interactive(args):
                 if len(history) < 2:
                     print("   not enough history to take back a move.")
                     continue
-                pos, last = history[-2]   # undoes your move and the reply
+                pos, last = history[-2]   # undoes the last move and the reply
                 history = history[:-2]
                 n -= 1
                 continue
@@ -327,11 +316,9 @@ def interactive(args):
 def play_vs_anchor(args):
     """Champion against a fixed opponent, alternating colors.
 
-    The first plies are SAMPLED from the visits instead of played at best.
-    Without that, all the games with the same colors would be the same game --
-    both players are deterministic and there is no noise -- and playing twenty
-    of them would carry the information of two. It is the same defect that made
-    the intervals of the promotion arena too narrow.
+    The first plies are SAMPLED from the visits instead of played at best: both
+    players are deterministic, so otherwise all the games with the same colors
+    would be the same game.
     """
     ev = load_champion(args.weights, args.device)
     if args.vs_ab > 0:
@@ -399,9 +386,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--weights", default=os.environ.get("DAMA_WEIGHTS_DIR", "weights"))
     ap.add_argument("--device", default=os.environ.get("DAMA_DEVICE", "cpu"))
-    # 800 and not 400: against a human there is no hurry and the cost is less
-    # than a second per move. The calibration measured that doubling the
-    # simulations is worth about 150 Elo, so it is worth letting it think.
+    # 800 simulations: less than a second per move.
     ap.add_argument("--sims", type=int, default=800)
     ap.add_argument("--ascii", action="store_true",
                     help="no colors or round symbols, if the terminal "

@@ -2,10 +2,8 @@
 # Builds and validates the whole C++ engine. Linux/macOS.
 # Requires a C++20 compiler (g++ or clang++) on the PATH.
 #
-# No -static here: on Linux dynamic linking against glibc/libstdc++ is the norm,
-# and a fully static build needs static libraries that are not always
-# installed. It is not needed anyway: these binaries are for this same machine
-# or CI, not for redistribution.
+# Dynamic linking against glibc/libstdc++: the binaries are for this machine
+# or CI.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

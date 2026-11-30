@@ -7,11 +7,9 @@
 #   DAMA_WEIGHTS_DIR=... DAMA_CYCLES=... ./watch.sh    if they are not the defaults
 #
 # Dependencies: POSIX awk, date and the project's python interpreter.
-# The tables are in PLAIN awk, without strftime/systime/bc: mawk -- the default
-# awk on many Linux images -- does not have the first two, and bc is often not
-# installed. A dashboard that collapses precisely on the machine that runs the
-# training is of no use. Where dates must be read (the estimated end) python is
-# used, which in this project is there by definition.
+# The tables are in PLAIN awk, without strftime/systime/bc (mawk, the default
+# awk on many Linux images, lacks the first two). Dates (the estimated end) are
+# read with python.
 set -u
 
 PY=$(command -v python3 || command -v python)
@@ -58,32 +56,12 @@ PY
     echo
     echo "--- progress ---"
     # The pace is measured from the TIMES of the rows, not from the duration
-    # column. Two reasons, and the second is the one that matters:
+    # column: the times also include what ends up in no measured phase (saving
+    # the resume buffer, I/O waits, a GPU shared with something else).
     #
-    #   1. the duration_s column long excluded the evaluation phase, so the
-    #      estimates came out short. It is correct now, but the CSVs already
-    #      written stay wrong;
-    #   2. the times ALSO include the time that ends up in no measured phase --
-    #      saving the resume buffer, I/O waits, the GPU shared with something
-    #      else. It is the time that really passes, which is exactly what is
-    #      needed to say when it ends.
-    #
-    # Mean over the last 20 intervals, and the window is not arbitrary.
-    #
-    # The strength measurements fire every DAMA_STRENGTH_EVERY cycles (20 by
-    # default) and cost several times a normal cycle. A window of 10 contains
-    # that cycle only half of the time, so the estimate swings between one
-    # reading and the next with nothing changed. A window equal to the period
-    # always contains exactly one.
-    #
-    # Nor is the mean from the start of the run good, which has the opposite
-    # defect: the cycle gets longer as the network improves, because the games
-    # get longer, and a global mean systematically underestimates the future.
-    # Both are printed: if they diverge a lot, the run is slowing down.
-    #
-    # The other source of variation between cycles is the SPRT: a clearly better
-    # or worse candidate closes the arena in a few games, an uncertain one
-    # reaches the cap. That too is averaged over twenty cycles.
+    # Mean over the last 20 intervals, the period of the strength measurements
+    # (DAMA_STRENGTH_EVERY), so the window always contains exactly one; the mean
+    # from the start of the run is printed too.
     eval "$("$PY" - "$CSV" "$TOT" "${DAMA_PACE_WINDOW:-20}" <<'PY'
 import csv, sys
 from datetime import datetime
@@ -122,9 +100,8 @@ PY
     if [ -f "$LOG" ]; then
         echo
         echo "--- anomalies in the log ---"
-        # no "|| echo 0": with no matches grep -c already prints 0 and exits with
-        # 1, so the fallback would add a second 0 and the numeric comparison
-        # below would break.
+        # no "|| echo 0": with no matches grep -c already prints 0 (and exits
+        # with 1).
         n=$(grep -cE "failed|Traceback|Error|BrokenPipe|RESTART" "$LOG" 2>/dev/null)
         n=${n:-0}
         if [ "$n" -eq 0 ]; then

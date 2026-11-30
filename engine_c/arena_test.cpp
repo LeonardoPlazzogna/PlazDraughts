@@ -1,11 +1,7 @@
 // Test of the C++ arena (arena.hpp) with the fake backend.
 //
-// The most important check is SYMMETRY: with two identical evaluators the
-// score must be ~0.5. If the color assignment were wrong -- for instance A
-// always White, or the condition inverted -- the score would collapse towards 0
-// or 1, because in draughts White moves first and the advantage would all go
-// to one side. It is the cheapest way to catch an error that would otherwise
-// distort every promotion.
+// SYMMETRY: with two identical evaluators the score must be ~0.5; a wrong
+// color assignment would push it towards 0 or 1.
 #include "arena.hpp"
 #include "inference_hub.hpp"
 #include "nn_backend.hpp"
@@ -52,9 +48,8 @@ int main(int argc, char** argv) {
     check(r.score_a >= 0.0 && r.score_a <= 1.0, "score in [0,1]");
 
     // Symmetry: identical evaluators -> neither side is favored.
-    // NOTE: on its own this check is weak -- if every game ends in a draw the
-    // score is 0.5 anyway, even with a wrong color assignment. The exact check
-    // further down is needed.
+    // If every game ends in a draw the score is 0.5 anyway: the exact check
+    // is further down.
     check(std::fabs(r.score_a - 0.5) <= 0.25,
           "score ~0.5 with identical evaluators (necessary, not sufficient)");
 
@@ -84,17 +79,14 @@ int main(int argc, char** argv) {
     // Two DIFFERENT players (different bias) and the very same game seen from
     // both sides: X as White against Y, and the same game described as "Y is A
     // and plays Black". Same seed, same colors, same moves: the scores must add
-    // up to EXACTLY 1. If the color or perspective logic were wrong, the
-    // identity would break on every decisive game (on a draw 0.5 + 0.5 = 1
-    // holds anyway, hence the search for decisive games below).
+    // up to EXACTLY 1 (on a draw 0.5 + 0.5 = 1 holds anyway, hence the search
+    // for decisive games below).
     FakeBackend bx(0.0), by(1.7);          // two distinct "players"
     InferenceHub hub_x(bx, 128), hub_y(by, 128);
     HubEvaluator ex(hub_x), ey(hub_y);
 
     // A range of seeds is swept: with a fake evaluator many games end in a
-    // no-progress draw, and on those the identity 0.5+0.5=1 would hold by
-    // chance. DECISIVE games are needed for the check to have power, so they
-    // are looked for and counted.
+    // no-progress draw, so DECISIVE games are looked for and counted.
     ArenaConfig icfg = cfg;
     icfg.n_sims = 30;              // more decisive games show up at 30 sims
     bool identity_ok = true;
@@ -115,14 +107,8 @@ int main(int argc, char** argv) {
           "at least one decisive game (the check above is not vacuous)");
 
     // --- per-side c_puct ------------------------------------------------
-    // It serves to calibrate the search: the same network on both sides, two
-    // exploration constants, and whoever wins has the better search.
-    //
-    // The invariant that matters is that the default is INERT: explicitly
-    // asking for B the same c_puct as A must give a bit-for-bit identical result
-    // to asking nothing. Without this check a slip in here would silently
-    // change the behavior of EVERY promotion arena, which has no use for this
-    // feature.
+    // The default is INERT: explicitly asking for B the same c_puct as A gives
+    // a bit-for-bit identical result to asking nothing.
     {
         ArenaConfig same = icfg;                 // c_puct_b stays at -1 (inert)
         ArenaConfig expl = icfg;
@@ -147,13 +133,8 @@ int main(int argc, char** argv) {
     // --- how many games are REALLY different --------------------------------
     //
     // The arena uses no Dirichlet noise and the evaluators are deterministic:
-    // two games that start with the same moves continue identically. The only
-    // source of variety is the opening plies sampled from the visits, and if
-    // they are few the match replays the same game over and over. The trouble
-    // is not wasted time: the confidence interval computed on the number of
-    // games played becomes much narrower than it really is, and winners that
-    // are noise get declared. Here it is checked that the count of distinct
-    // games sees the difference.
+    // the only source of variety is the opening plies sampled from the visits.
+    // The count of distinct games must see the difference.
     {
         int n = std::max(n_games, 24);
         ArenaConfig greedy = cfg;

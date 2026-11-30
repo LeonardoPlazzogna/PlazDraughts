@@ -9,8 +9,7 @@
 //
 // It also contains the MULTI-THREAD driver: N threads play games in parallel,
 // each with its own MCTS tree and its own evaluator connected to the hub
-// (inference_hub.hpp). This is where the C++ engine departs from the Python
-// pipeline: no separate processes, no IPC, shared memory.
+// (inference_hub.hpp): no separate processes, no IPC, shared memory.
 #pragma once
 #include "position.hpp"
 #include "mcts.hpp"
@@ -39,7 +38,7 @@ struct GameResult {
     int z_white = 0;
     int plies = 0;
     // Diagnostics (the same fields the Python path collects, selfplay.py):
-    // they judge the QUALITY of the data, not just its quantity.
+    // the QUALITY of the data, not just its quantity.
     bool truncated = false;      // max_plies reached without an end
     bool no_progress = false;    // draw by the no-progress counter
     int captures = 0;
@@ -58,13 +57,8 @@ struct SelfPlayConfig {
     float dirichlet_alpha = 1.5f;
     float dirichlet_eps = 0.25f;
     // Shrinks the value target with the distance from the end: a position d
-    // plies before the end gets z * gamma^d. 1.0 = off.
-    //
-    // Without a discount, in a won position every move is worth +1 and the
-    // search has no way to prefer one: with four kings against one every legal
-    // move is valued +1.000 and the visits spread almost evenly, so the engine
-    // shuffles into a no-progress draw. With the discount, winning sooner is
-    // worth more than winning later, and the tie is broken.
+    // plies before the end gets z * gamma^d. 1.0 = off. With the discount,
+    // winning sooner is worth more than winning later.
     float value_discount = 1.0f;
 };
 
@@ -173,9 +167,8 @@ inline GameResult play_game(IEvaluator& ev, const SelfPlayConfig& cfg, unsigned 
         for (const auto& [mv, st] : children) { tot += st.N; acc += st.N * (-st.Q); }
         root_values.push_back(tot > 0.0 ? acc / tot : 0.0);
 
-        // how much the search TELLS the moves APART: if this stays small while
-        // the entropy is high, the limit is the value head and not the search
-        // (see selfplay.py:_root_q_spread for the full reasoning)
+        // how much the search TELLS the moves APART (see
+        // selfplay.py:_root_q_spread)
         double qmin = 1e30, qmax = -1e30;
         int nq = 0;
         for (const auto& [mv, st] : children)

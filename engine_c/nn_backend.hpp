@@ -29,10 +29,8 @@ public:
 };
 
 // DETERMINISTIC fake backend: the output depends reproducibly on the input
-// planes only. It serves the concurrency tests: if the scatter of the responses
-// were wrong (results delivered to the wrong thread), the expected values would
-// not match and the test would fail. It has no playing value: it is not a
-// heuristic, it is a hash function.
+// planes only. For the concurrency tests: a response delivered to the wrong
+// thread would not match the expected values. It has no playing value.
 class FakeBackend : public NNBackend {
 public:
     // `bias` shifts the output deterministically: two instances with different

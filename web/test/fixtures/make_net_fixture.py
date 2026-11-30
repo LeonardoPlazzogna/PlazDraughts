@@ -3,20 +3,16 @@ Generates the fixture that holds the BROWSER NETWORK to the PyTorch one.
 
     python web/test/fixtures/make_net_fixture.py results/learning_curve
 
-The engine tests already prove that the browser generates the same moves and
-encodes the same planes. What they cannot see is the last step: the planes
-entering an ONNX model in WebAssembly and coming back as priors. A wrong plane
-order, a model exported from other weights, a runtime that quietly disagrees --
-none of it crashes, it only plays worse.
+The engine tests cover the moves and the planes; this covers the planes
+entering an ONNX model in WebAssembly and coming back as priors. For a handful
+of real positions it writes what PyTorch answers: the value and the prior of
+every legal move. web/parity.html runs the same positions through the page's
+own stack and compares them. tools/export_onnx.py measures the
+ONNX-against-PyTorch difference at about 1e-5 on the logits, so a difference of
+1e-3 on the priors is a different computation.
 
-So this writes, for a handful of REAL positions, what PyTorch answers: the
-value and the prior of every legal move. web/parity.html runs the same
-positions through the page's own stack and compares. The tolerance is not
-arbitrary: tools/export_onnx.py measures the ONNX-against-PyTorch difference at
-about 1e-5 on the logits, so anything at 1e-3 on the priors is a different
-computation, not arithmetic.
-
-The default model is the published champion, the only weights in the repository.
+The default model is the champion in results/learning_curve/, the only PyTorch
+weights in the repository.
 """
 from __future__ import annotations
 import json

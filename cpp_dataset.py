@@ -1,11 +1,9 @@
 """
 Reader for the dataset produced by the C++ engine (engine_c/dataset.hpp).
 
-Training stays in PyTorch/Python: the C++ engine only plays the games and writes
-the samples, and this module reads them back in the form
-`train.train_on_samples` already expects -- a list of (X, pi, mask, z) tuples.
-So the C++ path and the Python path feed the very same training, with no change
-to train.py.
+The C++ engine plays the games and writes the samples; this module reads them
+back in the form `train.train_on_samples` expects, a list of (X, pi, mask, z)
+tuples.
 
 Format (little-endian):
     "DAMA" | version int32 | n_samples int32 | in_planes int32 | policy int32
